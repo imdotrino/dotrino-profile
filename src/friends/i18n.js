@@ -76,10 +76,22 @@ export const TEXTS = {
   },
 }
 
-/** El idioma del atributo `lang`, o el de la página; español si no es inglés. */
+/**
+ * El idioma del atributo `lang`, o el de la página; español si no es inglés.
+ * @param {Element} el
+ * @returns {'es' | 'en'}
+ */
 export const langOf = (el) => {
   const l = (el.getAttribute('lang') || document.documentElement.lang || navigator.language || 'es').slice(0, 2)
   return l === 'en' ? 'en' : 'es'
 }
 
-export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+/** @type {Record<string, string>} */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
+/**
+ * Texto listo para meter en HTML.
+ * @param {unknown} s
+ * @returns {string}
+ */
+export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c])

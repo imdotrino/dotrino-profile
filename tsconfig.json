@@ -3,34 +3,14 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "allowJs": true,
     "checkJs": true,
-    "strict": false,
-    "noImplicitAny": false,
-    "strictNullChecks": false,
+    "strict": true,
     "skipLibCheck": true,
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
-    "baseUrl": ".",
-    "noEmit": true
+    "noEmit": true,
+    "types": []
   },
-  "include": [
-    "src/**/*.js",
-    "src/**/*.mjs",
-    "src/**/*.d.ts",
-    "bin/**/*.js",
-    "server.js",
-    "index.js"
-  ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "coverage",
-    "**/*.test.*",
-    "**/*.spec.*"
-  ]
+  "include": ["src/**/*.js", "src/types.d.ts", "src/friends/types.d.ts", "src/identity-subpaths.d.ts"],
+  "exclude": ["node_modules"]
 }

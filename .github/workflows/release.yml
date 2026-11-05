@@ -44,6 +44,8 @@ jobs:
 
       # LAS PRUEBAS ANTES DE PUBLICAR (desde 0.21.0, las de los amigos). Una versión que no
       # pasa su suite no llega a npm.
+      # Los tipos, estrictos: el código (tsconfig.json) y los .d.ts que se publican (tsconfig.dts.json).
+      - run: npm run type-check
       - run: npm test
 
       - name: SBOM (CycloneDX)

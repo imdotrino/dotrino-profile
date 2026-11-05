@@ -65,6 +65,18 @@ import { avatarDataUri } from '@dotrino/identity/capabilities'
 // La huella legible de una llave (`AB12-CD34`). Módulo aparte y sin dependencias.
 import { keyLabel } from '@dotrino/identity/keyid'
 
+/**
+ * @typedef {import('./types.js').ProfileProvider} ProfileProvider
+ * @typedef {import('./types.js').MyProfile} MyProfile
+ * @typedef {import('./types.js').ProfileEntry} ProfileEntry
+ * @typedef {import('./types.js').Endorsement} Endorsement
+ * @typedef {import('./types.js').CloudReputation} CloudReputation
+ * @typedef {import('./types.js').StdKey} StdKey
+ * @typedef {import('./types.js').VaultIdentityLike} VaultIdentityLike
+ * @typedef {import('./types.js').ReputationLike} ReputationLike
+ * @typedef {{ name: string, scope?: string, value: number | null | undefined, count?: number | null }} Indicator
+ */
+
 const I18N = {
   es: {
     headingEdit: 'Calificar contacto',
@@ -213,6 +225,18 @@ const I18N = {
 }
 
 // Paleta determinista para el avatar (independiente del tema).
+/** @typedef {typeof I18N.es} Texts */
+
+/** @type {Record<string, string>} */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
+/**
+ * La clave de visibilidad de un campo fijo: `nombres` → `nombresVisible`.
+ * @param {StdKey} k
+ * @returns {`${StdKey}Visible`}
+ */
+const visibleKey = (k) => /** @type {`${StdKey}Visible`} */ (k + 'Visible')
+
 const AVATAR_PALETTE = [
   '#9c7a8c', '#c89738', '#5a8a3a', '#a37a45',
   '#6b8a9c', '#c0392b', '#7a6b5d', '#b8773d',
@@ -470,6 +494,7 @@ const STYLE = `
 // Redes sociales con FILA FIJA en el editor (mode="self"). Se respaldan en `me.links` por
 // `type` (reusa el modelo tipado del vault). `c` = color de marca, `g` = glifo del ícono.
 // Los enlaces sin tipo de red conocido caen en "Otros enlaces" (type 'other'/'web' libre).
+/** @type {Array<{ id: string, label: string, c: string, g: string, ph?: string }>} */
 const SOCIAL_NETWORKS = [
   { id: 'x', label: 'X', c: '#000000', g: 'X', ph: '@usuario o URL' },
   { id: 'instagram', label: 'Instagram', c: '#e1306c', g: 'Ig', ph: '@usuario o URL' },
@@ -492,6 +517,7 @@ const SOCIAL_NETWORKS = [
 // palabra «nombre», chocaba con «Nombres» y el gestor de contraseñas dejaba a Nombres sin
 // marcador (dueño, 2026-09-11: «ya asoma en Nombres pero no en Dirección»). El token va en
 // inglés y no depende del idioma, que es justo lo que hace falta para emparejar.
+/** @type {Array<{ k: StdKey, max: number, ac: string, type?: string, sens?: boolean }>} */
 const STD_FIELDS = [
   { k: 'nombres', max: 60, ac: 'given-name' }, { k: 'apellidos', max: 60, ac: 'family-name' },
   { k: 'email', max: 120, type: 'email', ac: 'email' },
@@ -506,17 +532,27 @@ class DotrinoProfile extends HTMLElement {
 
   constructor() {
     super()
-    this.attachShadow({ mode: 'open' })
+    /** El mismo que `this.shadowRoot`, que el tipo da por posiblemente nulo. */
+    this._sr = this.attachShadow({ mode: 'open' })
+    /** @type {ProfileProvider | null} */
     this._provider = null
+    /** @type {ProfileEntry[]} */
     this._profiles = [] // multi-perfil: lista para el switcher (mode="self")
+    /** @type {MyProfile | null} */
     this._profile = null // mi perfil completo (avatar/links/fields) para el editor (mode="self")
     this._my = { confianza: 0, afinidad: 0, notes: '' }
+    /** @type {Endorsement[]} */
     this._endorsements = []
     this._keyLabel = ''      // huella legible de la llave mostrada (AB12-CD34)
+    /** @type {string | null} */
     this._keyLabelFor = null
+    /** @type {Record<string, string>} */
     this._keyLabels = {}     // pubkey → huella legible, para las listas (quién te calificó)
+    /** @type {number | null} */
     this._derived = null
+    /** @type {Indicator[]} */
     this._indicators = [] // indicadores derivados a mostrar (p. ej. ELO por juego)
+    /** @type {CloudReputation | null} */
     this._cloud = null
     this._cloudLoading = true
     this._hover = 0
@@ -530,6 +566,7 @@ class DotrinoProfile extends HTMLElement {
     this._onKeydown = this._onKeydown.bind(this)
   }
 
+  /** @param {ProfileProvider | null} p */
   set provider(p) { this._provider = p; if (this.isConnected) this.reload() }
   get provider() { return this._provider }
 
@@ -543,11 +580,16 @@ class DotrinoProfile extends HTMLElement {
     document.removeEventListener('keydown', this._onKeydown)
   }
 
+  /**
+   * @param {string} name
+   * @param {string | null} oldV
+   * @param {string | null} newV
+   */
   attributeChangedCallback(name, oldV, newV) {
     if (oldV === newV) return
     if (name === 'pubkey') { this._resetState(); this.reload(); return }
     if (name === 'indicators') { this._indicators = []; this.reload(); return }
-    if (this.shadowRoot.childElementCount) this._render()
+    if (this._sr.childElementCount) this._render()
   }
 
   // Indicadores derivados a mostrar (atributo `indicators`), p. ej.
@@ -557,6 +599,7 @@ class DotrinoProfile extends HTMLElement {
       .map(s => { const [iName, scope] = s.split(':'); return { name: iName, scope: scope || undefined } })
   }
 
+  /** @param {KeyboardEvent} e */
   _onKeydown(e) {
     if (e.key === 'Escape' && this.hasAttribute('modal')) this._close()
   }
@@ -569,6 +612,7 @@ class DotrinoProfile extends HTMLElement {
     const nav = (navigator.language || '').toLowerCase()
     return (doc || nav).startsWith('en') ? 'en' : 'es'
   }
+  /** @returns {Texts} */
   get _t() { return I18N[this._lang] }
   get _pubkey() { return this.getAttribute('pubkey') || '' }
   get _mode() { return (this.getAttribute('mode') || 'edit').toLowerCase() }
@@ -633,7 +677,8 @@ class DotrinoProfile extends HTMLElement {
     this._blockable = !this._self && typeof p.getBlocked === 'function' && typeof p.setBlocked === 'function'
     if (this._blockable) {
       try {
-        const b = await p.getBlocked(pk)
+        // `_blockable` ya comprobó que el provider tiene `getBlocked`.
+        const b = await /** @type {Required<ProfileProvider>} */ (p).getBlocked(pk)
         if (token !== this._loadToken) return
         this._blocked = b === true
       } catch (_) { this._blockable = false }
@@ -659,10 +704,10 @@ class DotrinoProfile extends HTMLElement {
       const specs = this._indicatorSpecs
       if (specs.length && typeof p.getDerived === 'function') {
         const vals = await Promise.all(specs.map(async s => {
-          try { const d = await p.getDerived(pk, s.name, s.scope); return d ? { ...s, value: (d.value != null ? d.value : d.elo), count: (d.count != null ? d.count : d.games) } : null } catch (_) { return null }
+          try { const d = await /** @type {Required<ProfileProvider>} */ (p).getDerived(pk, s.name, s.scope); return d ? { ...s, value: (d.value != null ? d.value : d.elo), count: (d.count != null ? d.count : d.games) } : null } catch (_) { return null }
         }))
         if (token !== this._loadToken) return
-        this._indicators = vals.filter(v => v && v.value != null)
+        this._indicators = /** @type {Indicator[]} */ (vals.filter(v => v && v.value != null))
       }
     } catch (_) { /* best-effort */ }
     if (token === this._loadToken) this._render()
@@ -676,14 +721,18 @@ class DotrinoProfile extends HTMLElement {
     }
   }
 
-  /** Bloquear o desbloquear: se aplica ya y avisa con `cc-profile-block` { pubkey, blocked }. */
+  /**
+   * Bloquear o desbloquear: se aplica ya y avisa con `cc-profile-block` { pubkey, blocked }.
+   * Solo se pinta el botón con `_blockable`, que comprobó `setBlocked`.
+   * @param {boolean} blocked
+   */
   async _setBlocked(blocked) {
     const p = this._provider
     const pk = this._pubkey
     if (!p || !pk || this._blocking) return
     this._blocking = true; this._error = ''; this._render()
     try {
-      await p.setBlocked(pk, blocked)
+      await /** @type {Required<ProfileProvider>} */ (p).setBlocked(pk, blocked)
       this._blocked = blocked
       this._emit('cc-profile-block', { pubkey: pk, blocked })
     } catch (e) {
@@ -723,7 +772,7 @@ class DotrinoProfile extends HTMLElement {
   async _saveName() {
     if (this._savingName) return
     const p = this._provider
-    const input = this.shadowRoot.querySelector('.nick-input')
+    const input = /** @type {HTMLInputElement | null} */ (this._sr.querySelector('.nick-input'))
     if (!input || !p || typeof p.setMyName !== 'function') return
     const name = (input.value || '').trim()
     if (!name) return
@@ -760,22 +809,30 @@ class DotrinoProfile extends HTMLElement {
 
   _close() { this._emit('cc-profile-close', { pubkey: this._pubkey }) }
   _refresh() { this._emit('cc-profile-refresh', { pubkey: this._pubkey }); this.reload() }
+  /**
+   * @param {string} type
+   * @param {unknown} detail
+   */
   _emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })) }
 
   /* ---- helpers de presentación ---- */
+  /** @param {string | null | undefined} s */
   _initials(s) {
     return (s || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?'
   }
+  /** @param {string | null | undefined} key */
   _avatarBg(key) {
     const s = key || ''
     let h = 0
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
     return AVATAR_PALETTE[h % AVATAR_PALETTE.length]
   }
+  /** @param {number | null | undefined} n */
   _stars(n) {
     const v = Math.max(0, Math.min(5, Math.round(n || 0)))
     return '★'.repeat(v) + '☆'.repeat(5 - v)
   }
+  /** @param {string | number | null | undefined} ts */
   _fmtDate(ts) {
     if (!ts) return ''
     try { return new Date(Number(ts)).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' }) }
@@ -787,6 +844,7 @@ class DotrinoProfile extends HTMLElement {
    * `AB12-CD34`, la misma que ya se usa al emparejar y en el acta del perfil.
    * Se calcula aparte (es asíncrona) y se guarda en `_keyLabel`; mientras llega, nada.
    */
+  /** @param {string} k  la llave (no se usa: la huella ya está en `_keyLabel`) */
   _shortKey(k) {
     return this._keyLabel || ''
   }
@@ -795,8 +853,9 @@ class DotrinoProfile extends HTMLElement {
    * Huellas legibles de una lista de llaves (quién te ha calificado). Sin esto, la lista
    * mostraría trozos de JWK, que no le dicen nada a nadie.
    */
+  /** @param {Array<string | null | undefined>} pubs */
   _refreshLabels(pubs) {
-    const missing = [...new Set(pubs.filter((k) => k && !this._keyLabels[k]))]
+    const missing = /** @type {string[]} */ ([...new Set(pubs.filter((k) => k && !this._keyLabels[k]))])
     if (!missing.length) return
     Promise.all(missing.map(async (k) => [k, await keyLabel(k)]))
       .then((pairs) => {
@@ -834,18 +893,35 @@ class DotrinoProfile extends HTMLElement {
     return 'https://vault.dotrino.com/d' + (returnTo ? '?return=' + encodeURIComponent(returnTo) : '')
   }
 
-  /** Recalcula la huella legible cuando cambia la llave que se está mostrando. */
+  /**
+   * Recalcula la huella legible cuando cambia la llave que se está mostrando.
+   * @param {string} pk
+   */
   _refreshKeyLabel(pk) {
     if (!pk || pk === this._keyLabelFor) return
     this._keyLabelFor = pk
     keyLabel(pk).then((l) => { this._keyLabel = l; this._render() }).catch(() => {})
   }
+  /**
+   * Texto listo para meter en HTML.
+   * @param {unknown} s
+   */
   _esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    ))
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => HTML_ESCAPES[c])
   }
 
+  /**
+   * Un texto de la tabla por su clave armada en marcha (`fNombres`, `fNombresPh`…).
+   * @param {string} key
+   * @returns {string | undefined}
+   */
+  _tx(key) { return /** @type {Record<string, string | undefined>} */ (/** @type {unknown} */ (this._t))[key] }
+
+  /**
+   * @param {'conf' | 'afin'} kind
+   * @param {number} filled
+   * @param {number} hover
+   */
   _starsRow(kind, filled, hover) {
     const active = hover || filled
     const cls = kind === 'afin' ? 'star-btn afin' : 'star-btn'
@@ -867,12 +943,22 @@ class DotrinoProfile extends HTMLElement {
   _genId () { try { return crypto.randomUUID().slice(0, 8) } catch (_) { return 'id' + Date.now().toString(36) } }
 
   // Botón de visibilidad (ojo) para un ítem del perfil: avatar / link[i] / field[i].
+  /**
+   * @param {string} kind
+   * @param {boolean} visible
+   * @param {string | number} [i]
+   */
   _eyeBtn (kind, visible, i = '') {
     const t = this._t
     return `<button type="button" class="eye${visible ? '' : ' off'}" data-eye="${kind}" data-eyei="${i}" title="${this._esc(visible ? t.shown : t.hidden)}">${visible ? '👁' : '🔒'}</button>`
   }
 
   // Reescala/recorta (cover, centrado) una imagen a size×size y devuelve un data-URI JPEG.
+  /**
+   * @param {Blob} file
+   * @param {number} [size]
+   * @returns {Promise<string>}
+   */
   _resizeImage (file, size = 250) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file)
@@ -880,7 +966,8 @@ class DotrinoProfile extends HTMLElement {
       img.onload = () => {
         try {
           const c = document.createElement('canvas'); c.width = size; c.height = size
-          const ctx = c.getContext('2d')
+          // Sin 2D (no pasa en un navegador) `drawImage` lanza y se rechaza, como siempre.
+          const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'))
           const sc = Math.max(size / img.width, size / img.height)
           const w = img.width * sc; const h = img.height * sc
           ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h)
@@ -893,6 +980,7 @@ class DotrinoProfile extends HTMLElement {
   }
 
   // Persiste un patch del perfil (no toca `this._profile`, que es la fuente local del editor).
+  /** @param {Partial<MyProfile>} patch */
   async _saveProfile (patch) {
     const p = this._provider
     if (!p || typeof p.setMyProfile !== 'function') return
@@ -901,7 +989,7 @@ class DotrinoProfile extends HTMLElement {
 
   _render() {
     const t = this._t
-    const sr = this.shadowRoot
+    const sr = this._sr
     const isModal = this.hasAttribute('modal')
     const editable = this._editable
     const pk = this._pubkey
@@ -961,6 +1049,7 @@ class DotrinoProfile extends HTMLElement {
       // Tipos disponibles: las redes conocidas + "Otro enlace" (genérico). Agregar una red y agregar
       // un enlace es LO MISMO: se agregan uno a uno y cada fila elige su tipo (con ícono/placeholder).
       const linkTypes = [...SOCIAL_NETWORKS, { id: 'other', label: t.typeOther, c: '#6b7280', g: '🔗', ph: t.linkPh }]
+      /** @param {string | undefined} id */
       const linkTypeOf = (id) => linkTypes.find((x) => x.id === (id || 'other')) || linkTypes[linkTypes.length - 1]
       body += `
       <input type="file" accept="image/*" data-photoinput style="display:none" />
@@ -974,12 +1063,12 @@ class DotrinoProfile extends HTMLElement {
         <span class="section-label">${this._esc(t.personal)} <small>${this._esc(t.personalHint)}</small></span>
         <div class="pe-list">
           ${STD_FIELDS.map((f) => {
-            const shown = f.sens ? (prof[f.k + 'Visible'] === true) : (prof[f.k + 'Visible'] !== false)
+            const shown = f.sens ? (prof[visibleKey(f.k)] === true) : (prof[visibleKey(f.k)] !== false)
             return `
           <div class="std-field">
-            <label for="pe-${f.k}">${this._esc(t['f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)])}</label>
+            <label for="pe-${f.k}">${this._esc(this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)))}</label>
             <div class="std-input-row">
-              <input id="pe-${f.k}" class="pe-val" data-std="${f.k}" type="${f.type || 'text'}" autocomplete="${f.ac}" value="${this._esc(prof[f.k] || '')}" placeholder="${this._esc(t['f' + f.k.charAt(0).toUpperCase() + f.k.slice(1) + 'Ph'])}" maxlength="${f.max}" />
+              <input id="pe-${f.k}" class="pe-val" data-std="${f.k}" type="${f.type || 'text'}" autocomplete="${f.ac}" value="${this._esc(prof[f.k] || '')}" placeholder="${this._esc(this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1) + 'Ph'))}" maxlength="${f.max}" />
               ${this._eyeBtn('std', shown, f.k)}
             </div>
           </div>`
@@ -1023,8 +1112,9 @@ class DotrinoProfile extends HTMLElement {
       //       Editar (nombre/foto/redes/datos) es exclusivo de la página profile.dotrino.com. -----
       const prof = this._profile || {}
       const roTypes = [...SOCIAL_NETWORKS, { id: 'other', label: t.typeOther, c: '#6b7280', g: '🔗' }]
+      /** @param {string | undefined} id */
       const roTypeOf = (id) => roTypes.find((x) => x.id === (id || 'other')) || roTypes[roTypes.length - 1]
-      const personal = STD_FIELDS.map((f) => ({ label: t['f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)], value: prof[f.k] })).filter((r) => r.value)
+      const personal = STD_FIELDS.map((f) => ({ label: this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)), value: prof[f.k] })).filter((r) => r.value)
       const roLinks = (Array.isArray(prof.links) ? prof.links : []).filter((l) => l && l.value)
       const roFields = (Array.isArray(prof.fields) ? prof.fields : []).filter((f) => f && (f.label || f.value))
       if (personal.length) {
@@ -1135,7 +1225,7 @@ class DotrinoProfile extends HTMLElement {
     } else {
       const rows = this._endorsements.slice(0, 5).map(e => `
         <li>
-          <code class="key">${this._esc(this._keyLabels[e.ratedBy] || '')}</code>
+          <code class="key">${this._esc((e.ratedBy && this._keyLabels[e.ratedBy]) || '')}</code>
           <span class="r">${this._stars(e.rating)}</span>
           <span class="when">${this._esc(this._fmtDate(e.issuedAt))}</span>
         </li>`).join('')
@@ -1241,12 +1331,17 @@ class DotrinoProfile extends HTMLElement {
   }
 
   _wire() {
-    const sr = this.shadowRoot
+    const sr = this._sr
+    /** @param {string} s */
     const q = (s) => sr.querySelector(s)
-    const qa = (s) => sr.querySelectorAll(s)
+    /**
+     * Los elementos que pinta `_render`: botones, inputs y selects (de ahí el tipo).
+     * @param {string} s
+     */
+    const qa = (s) => /** @type {NodeListOf<HTMLButtonElement & HTMLInputElement>} */ (sr.querySelectorAll(s))
 
     const backdrop = q('[data-backdrop]')
-    if (backdrop) backdrop.addEventListener('click', (e) => { if (e.target === backdrop) this._close() })
+    if (backdrop) backdrop.addEventListener('click', (/** @type {Event} */ e) => { if (e.target === backdrop) this._close() })
     qa('[data-cancel]').forEach(b => b.addEventListener('click', () => this._close()))
     const save = q('[data-save]'); if (save) save.addEventListener('click', () => this._save())
     const blk = q('[data-block]'); if (blk) blk.addEventListener('click', () => this._setBlocked(blk.getAttribute('data-block') === '1'))
@@ -1257,13 +1352,14 @@ class DotrinoProfile extends HTMLElement {
       const savename = q('[data-savename]'); if (savename) savename.addEventListener('click', () => this._saveName())
       const nickInput = q('.nick-input')
       if (nickInput) {
-        nickInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this._saveName() } })
+        nickInput.addEventListener('keydown', (/** @type {Event} */ e) => { if (/** @type {KeyboardEvent} */ (e).key === 'Enter') { e.preventDefault(); this._saveName() } })
         nickInput.addEventListener('input', () => { this._nameSaved = false; this._nameErr = '' })
       }
       // Switcher de perfiles (global): cambiar a otro perfil o crear uno nuevo.
       qa('[data-switch]').forEach(b => b.addEventListener('click', async () => {
         b.disabled = true
-        try { await this._provider.switchProfile(b.getAttribute('data-switch')); this._afterProfileChange() } catch (_) { b.disabled = false }
+        // Sin provider o sin `switchProfile` lanza, y el catch devuelve el botón (como siempre).
+        try { await /** @type {Required<ProfileProvider>} */ (this._provider).switchProfile(/** @type {string} */ (b.getAttribute('data-switch'))); this._afterProfileChange() } catch (_) { b.disabled = false }
       }))
       // Borrar una cuenta: dos pasos, y el segundo ocupa la fila entera. Es irreversible,
       // así que no puede quedar a un clic de distancia del botón de al lado.
@@ -1271,10 +1367,10 @@ class DotrinoProfile extends HTMLElement {
       qa('[data-del-no]').forEach(b => b.addEventListener('click', () => { this._delAsk = null; this._render() }))
       qa('[data-del-yes]').forEach(b => b.addEventListener('click', async () => {
         b.disabled = true
-        const id = b.getAttribute('data-del-yes')
+        const id = /** @type {string} */ (b.getAttribute('data-del-yes'))
         try {
           const era = (this._profiles || []).find(p => p.id === id)
-          await this._provider.deleteProfile(id)
+          await /** @type {Required<ProfileProvider>} */ (this._provider).deleteProfile(id)
           // Era la que estás usando: la app entera corría con ella, así que se recarga, igual
           // que al cambiar de cuenta (si no queda ninguna, el arranque estrena una nueva).
           if (era && era.current) { this._afterProfileChange(); return }
@@ -1284,11 +1380,13 @@ class DotrinoProfile extends HTMLElement {
         } catch (_) { b.disabled = false }
       }))
       // ----- Editor de perfil: foto / redes / datos (this._profile = fuente local) -----
-      const ensure = () => { const p = (this._profile = this._profile || {}); if (!Array.isArray(p.links)) p.links = []; if (!Array.isArray(p.fields)) p.fields = []; return p }
+      /** @returns {MyProfile & { links: import('./types.js').ProfileLink[], fields: import('./types.js').ProfileField[] }} */
+      const ensure = () => { const p = (this._profile = this._profile || {}); if (!Array.isArray(p.links)) p.links = []; if (!Array.isArray(p.fields)) p.fields = []; return /** @type {MyProfile & { links: import('./types.js').ProfileLink[], fields: import('./types.js').ProfileField[] }} */ (p) }
       const photoInput = q('[data-photoinput]')
-      qa('[data-photo]').forEach(el => el.addEventListener('click', () => photoInput && photoInput.click()))
-      if (photoInput) photoInput.addEventListener('change', async (e) => {
-        const file = e.target.files && e.target.files[0]; if (!file) return
+      qa('[data-photo]').forEach(el => el.addEventListener('click', () => photoInput && /** @type {HTMLInputElement} */ (photoInput).click()))
+      if (photoInput) photoInput.addEventListener('change', async (/** @type {Event} */ e) => {
+        const input = /** @type {HTMLInputElement} */ (e.target)
+        const file = input.files && input.files[0]; if (!file) return
         try { const avatar = await this._resizeImage(file, 250); ensure().avatar = avatar; await this._saveProfile({ avatar }); this._render() } catch (_) { /* imagen inválida */ }
       })
       const pc = q('[data-photoclear]'); if (pc) pc.addEventListener('click', async () => { delete ensure().avatar; await this._saveProfile({ avatar: null }); this._render() })
@@ -1298,15 +1396,16 @@ class DotrinoProfile extends HTMLElement {
         const kind = b.getAttribute('data-eye'); const key = b.getAttribute('data-eyei'); const p = ensure()
         if (kind === 'avatar') { p.avatarVisible = !(p.avatarVisible !== false); await this._saveProfile({ avatarVisible: p.avatarVisible }) }
         else if (kind === 'link') { const l = p.links.find(x => x.id === key); if (l) { l.visible = !(l.visible !== false); await this._saveProfile({ links: p.links }) } }
-        else if (kind === 'field') { const l = p.fields[+key]; if (l) { l.visible = !(l.visible !== false); await this._saveProfile({ fields: p.fields }) } }
-        else if (kind === 'std') { const f = STD_FIELDS.find(x => x.k === key); const vk = key + 'Visible'; const cur = f && f.sens ? (p[vk] === true) : (p[vk] !== false); p[vk] = !cur; await this._saveProfile({ [vk]: p[vk] }) }
+        else if (kind === 'field') { const l = p.fields[Number(key)]; if (l) { l.visible = !(l.visible !== false); await this._saveProfile({ fields: p.fields }) } }
+        else if (kind === 'std') { const f = STD_FIELDS.find(x => x.k === key); const vk = visibleKey(/** @type {StdKey} */ (key)); const cur = f && f.sens ? (p[vk] === true) : (p[vk] !== false); p[vk] = !cur; await this._saveProfile({ [vk]: p[vk] }) }
         this._render()
       }))
 
       // Datos personales (escalares fijos): nombres / apellidos / correo / teléfono / dirección.
       qa('[data-std]').forEach(inp => {
-        inp.addEventListener('input', () => { ensure()[inp.getAttribute('data-std')] = inp.value })
-        inp.addEventListener('change', () => this._saveProfile({ [inp.getAttribute('data-std')]: inp.value }))
+        const k = /** @type {StdKey} */ (inp.getAttribute('data-std'))
+        inp.addEventListener('input', () => { ensure()[k] = inp.value })
+        inp.addEventListener('change', () => this._saveProfile({ [k]: inp.value }))
       })
 
       // Tipo de cada enlace (red conocida u "Otro"): actualiza el modelo, persiste y re-render
@@ -1322,20 +1421,20 @@ class DotrinoProfile extends HTMLElement {
         inp.addEventListener('input', () => { const l = ensure().links.find(x => x.id === inp.getAttribute('data-lival')); if (l) l.value = inp.value })
         inp.addEventListener('change', () => this._saveProfile({ links: ensure().links }))
       })
-      qa('[data-lidel]').forEach(b => b.addEventListener('click', async () => { const id = b.getAttribute('data-lidel'); this._profile.links = ensure().links.filter(x => x.id !== id); await this._saveProfile({ links: this._profile.links }); this._render() }))
+      qa('[data-lidel]').forEach(b => b.addEventListener('click', async () => { const id = b.getAttribute('data-lidel'); const p = ensure(); p.links = p.links.filter(x => x.id !== id); await this._saveProfile({ links: p.links }); this._render() }))
 
       // Datos: agregar / etiqueta / valor / quitar. Un dato nuevo nace PRIVADO (oculto): el usuario
       // lo hace visible con el ojo si quiere compartirlo.
       const af = q('[data-addfield]'); if (af) af.addEventListener('click', () => { ensure().fields.push({ id: this._genId(), label: '', value: '', visible: false }); this._render() })
       qa('[data-flabel]').forEach(inp => {
-        inp.addEventListener('input', () => { const f = ensure().fields[+inp.getAttribute('data-flabel')]; if (f) f.label = inp.value })
+        inp.addEventListener('input', () => { const f = ensure().fields[Number(inp.getAttribute('data-flabel'))]; if (f) f.label = inp.value })
         inp.addEventListener('change', () => this._saveProfile({ fields: ensure().fields }))
       })
       qa('[data-fval]').forEach(inp => {
-        inp.addEventListener('input', () => { const f = ensure().fields[+inp.getAttribute('data-fval')]; if (f) f.value = inp.value })
+        inp.addEventListener('input', () => { const f = ensure().fields[Number(inp.getAttribute('data-fval'))]; if (f) f.value = inp.value })
         inp.addEventListener('change', () => this._saveProfile({ fields: ensure().fields }))
       })
-      qa('[data-fdel]').forEach(b => b.addEventListener('click', async () => { ensure().fields.splice(+b.getAttribute('data-fdel'), 1); await this._saveProfile({ fields: this._profile.fields }); this._render() }))
+      qa('[data-fdel]').forEach(b => b.addEventListener('click', async () => { const p = ensure(); p.fields.splice(Number(b.getAttribute('data-fdel')), 1); await this._saveProfile({ fields: p.fields }); this._render() }))
     }
 
     if (this._editable) {
@@ -1368,8 +1467,8 @@ class DotrinoProfile extends HTMLElement {
       const ta = q('textarea')
       if (ta) {
         // Mantener foco/cursor entre re-renders: actualizamos estado sin re-render.
-        ta.addEventListener('input', (e) => {
-          this._my.notes = e.target.value
+        ta.addEventListener('input', (/** @type {Event} */ e) => {
+          this._my.notes = /** @type {HTMLTextAreaElement} */ (e.target).value
           const counter = q('.counter')
           if (counter) counter.textContent = `${this._my.notes.length} / 500`
         })
@@ -1386,19 +1485,27 @@ if (typeof customElements !== 'undefined' && !customElements.get('dotrino-profil
  * Cablea un `provider` para `<dotrino-profile>` a los paquetes estándar del
  * ecosistema (duck-typing, sin dependencia dura). Integración de 1 línea.
  *
- * @param {object} cfg
- * @param {object} cfg.identity    instancia conectada de dotrino-identity
+ * @param {object} [cfg]
+ * @param {VaultIdentityLike | null} [cfg.identity]  instancia conectada de dotrino-identity
  *                                 (usa `me.publickey`, `getRatingsForSubject(pk)`).
- * @param {object} cfg.reputation  instancia de createVaultReputation(identity)
+ * @param {ReputationLike | null} [cfg.reputation]  instancia de createVaultReputation(identity)
  *                                 (usa `myIndicatorsFor`, `reputationOf`, `rate`;
- *                                 cae a `getRatings` con @dotrino/reputation < 0.7).
- * @returns {object} provider
+ *                                 cae a `getRatings` con @dotrino/reputation < 0.7). Sin ella, lanza.
+ * @returns {ProfileProvider}
+ *
+ * Los métodos que llaman al pilar sin mirarlo antes (`rate`, `reputationOf`, crear o cambiar de
+ * perfil…) lanzan si el pilar no los tiene, igual que siempre: los `Required<…>` de abajo solo
+ * le dicen eso al tipo.
  */
 export function createVaultProfileProvider({ identity, reputation } = {}) {
   if (!reputation) throw new Error('dotrino-profile: `reputation` is required (createVaultReputation)')
+  /** El pilar, para las llamadas que no miran si el método existe (si no está, lanzan). */
+  const id = /** @type {Required<VaultIdentityLike>} */ (identity)
+  const rep = /** @type {Required<ReputationLike>} */ (reputation)
   const myPubkey = () => (identity && identity.me && identity.me.publickey) || null
 
   return {
+    /** @param {string} pubkey */
     async getMyRating(pubkey) {
       let confianza = 0; let afinidad = 0; let notes = ''
       try {
@@ -1414,6 +1521,7 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
         // El registro guarda UNA atestación por eje, así que hay que fusionarlas
         // TODAS: quedarse con la primera (`find`) devuelve un solo eje y la
         // afinidad se perdía (aparecía en 0 al reabrir la tarjeta).
+        /** @type {Record<string, number> | null} */
         let ind = null
         if (typeof reputation.myIndicatorsFor === 'function') {
           ind = await reputation.myIndicatorsFor(pubkey)          // @dotrino/reputation ≥ 0.7
@@ -1422,13 +1530,14 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
           const me = myPubkey()
           ind = Object.assign({}, ...(attestations || [])
             .filter(a => a && a.issuer === me)
-            .map(a => a.indicators || {}))
+            .map(a => (a && a.indicators) || {}))
         }
         if (ind && typeof ind.afinidad === 'number') afinidad = ind.afinidad
       } catch (_) { /* best-effort */ }
       return { confianza, afinidad, notes }
     },
 
+    /** @param {string} pubkey */
     async getEndorsements(pubkey) {
       try {
         if (identity && typeof identity.getRatingsForSubject === 'function') {
@@ -1442,12 +1551,18 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
       return { endorsements: [], derived: null }
     },
 
+    /** @param {string} pubkey */
     async getCloudReputation(pubkey) {
-      try { return await reputation.reputationOf(pubkey) } catch (_) { return null }
+      try { return await rep.reputationOf(pubkey) } catch (_) { return null }
     },
 
     // Indicador derivado (p. ej. ELO por juego) para el atributo `indicators`.
     // Devuelve { value, count } o null. Usa eloOf si el indicador es 'elo'.
+    /**
+     * @param {string} pubkey
+     * @param {string} name
+     * @param {string} [scope]
+     */
     async getDerived(pubkey, name, scope) {
       try {
         if (name === 'elo' && typeof reputation.eloOf === 'function') {
@@ -1461,19 +1576,30 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
       return null
     },
 
+    /**
+     * @param {string} pubkey
+     * @param {Record<string, number>} indicators
+     * @param {string} notes
+     */
     async rate(pubkey, indicators, notes) {
-      return reputation.rate(pubkey, indicators, { notes })
+      return rep.rate(pubkey, indicators, { notes })
     },
 
     // --- Bloqueo (privado, en tu libro de contactos; @dotrino/identity ≥ 0.108) ---
     ...(identity && typeof identity.setBlocked === 'function' ? {
-      async getBlocked(pubkey) { const peer = await identity.getPeer(pubkey); return !!(peer && peer.blocked === true) },
-      async setBlocked(pubkey, blocked) { return identity.setBlocked(pubkey, blocked) },
+      /** @param {string} pubkey */
+      async getBlocked(pubkey) { const peer = await id.getPeer(pubkey); return !!(peer && peer.blocked === true) },
+      /**
+       * @param {string} pubkey
+       * @param {boolean} blocked
+       */
+      async setBlocked(pubkey, blocked) { return id.setBlocked(pubkey, blocked) },
     } : {}),
 
     // --- Tu propia identidad (para mode="self") ---
     myPubkey,
     getMyName() { return (identity && identity.me && identity.me.nickname) || null },
+    /** @param {string} name */
     async setMyName(name) {
       if (!identity || typeof identity.setMyNickname !== 'function') {
         throw new Error('dotrino-profile: identity.setMyNickname not available')
@@ -1483,6 +1609,7 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
 
     // --- Perfil completo (foto/redes/datos, cada ítem con visible) para mode="self" ---
     async getMyProfile() { return (identity && identity.getMe) ? identity.getMe() : null },
+    /** @param {Partial<MyProfile>} patch */
     async setMyProfile(patch) {
       if (!identity || typeof identity.updateMe !== 'function') throw new Error('dotrino-profile: identity.updateMe not available')
       const r = await identity.updateMe(patch)
@@ -1494,10 +1621,17 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
     profilesSupported() { return !!(identity && typeof identity.listProfiles === 'function') },
     async listProfiles() { return (identity && identity.listProfiles) ? identity.listProfiles() : [] },
     async currentProfile() { return (identity && identity.currentProfile) ? identity.currentProfile() : null },
-    async createProfile(name) { return identity.createProfile(name) },
-    async switchProfile(id) { return identity.switchProfile(id) },
-    async renameProfile(id, name) { return identity.renameProfile(id, name) },
-    async deleteProfile(id) { return identity.deleteProfile(id) },
+    /** @param {string} name */
+    async createProfile(name) { return id.createProfile(name) },
+    /** @param {string} profileId */
+    async switchProfile(profileId) { return id.switchProfile(profileId) },
+    /**
+     * @param {string} profileId
+     * @param {string} name
+     */
+    async renameProfile(profileId, name) { return id.renameProfile(profileId, name) },
+    /** @param {string} profileId */
+    async deleteProfile(profileId) { return id.deleteProfile(profileId) },
   }
 }
 

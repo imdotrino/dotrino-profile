@@ -27,6 +27,7 @@ button { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(
 button.ok { background: var(--dt-accent, #00658c); color: var(--dt-on-accent, #fff); border-color: transparent; }
 `
 
+/** @param {string | null | undefined} pk */
 const short = (pk) => String(pk || '').slice(0, 8) + '…'
 
 export class DotrinoFriendRequests extends HTMLElement {
@@ -34,11 +35,15 @@ export class DotrinoFriendRequests extends HTMLElement {
 
   constructor () {
     super()
-    this.attachShadow({ mode: 'open' })
+    /** El mismo que `this.shadowRoot`, que el tipo da por posiblemente nulo. */
+    this._sr = this.attachShadow({ mode: 'open' })
+    /** @type {import('./types.js').Friends | null} */
     this._friends = null
+    /** @type {(() => void) | null} */
     this._off = null
   }
 
+  /** @param {import('./types.js').Friends | null} f */
   set friends (f) {
     this._off?.()
     this._friends = f
@@ -56,7 +61,7 @@ export class DotrinoFriendRequests extends HTMLElement {
     const f = this._friends
     const incoming = f ? [...f.incoming].sort((a, b) => (Number(!!b.vouched) - Number(!!a.vouched)) || (b.ts - a.ts)) : []
     const outgoing = f ? [...f.outgoing].sort((a, b) => b.ts - a.ts) : []
-    if (this.hasAttribute('hide-empty') && !incoming.length && !outgoing.length) { this.shadowRoot.innerHTML = ''; return }
+    if (this.hasAttribute('hide-empty') && !incoming.length && !outgoing.length) { this._sr.innerHTML = ''; return }
     const inRows = incoming.map((r, i) => `
       <li class="${r.vouched ? 'vouched' : ''}">
         <div class="info">
@@ -75,19 +80,22 @@ export class DotrinoFriendRequests extends HTMLElement {
         <div class="info"><div class="name">${escapeHtml(r.nickname || short(r.pubkey))}</div><div class="msg">${t.waiting}</div></div>
         <div class="actions"><button data-testid="cancel-request" data-out="${i}" title="${t.cancelReq}" aria-label="${t.cancelReq}">✕</button></div>
       </li>`).join('')
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+    this._sr.innerHTML = `<style>${STYLE}</style>
       <div class="head">${t.reqTitle} ${incoming.length ? `<span class="count">${incoming.length}</span>` : ''}</div>
       ${incoming.length ? `<ul>${inRows}</ul>` : `<p class="empty">${t.reqEmpty}</p>`}
       ${outgoing.length ? `<ul>${outRows}</ul>` : ''}`
-    this.shadowRoot.querySelectorAll('button[data-in]').forEach((b) => b.addEventListener('click', () => {
-      const r = incoming[Number(b.dataset.in)]
+    // Con filas hay `f`: las listas salen de él.
+    const friends = /** @type {import('./types.js').Friends} */ (f)
+    this._sr.querySelectorAll('button[data-in]').forEach((b) => b.addEventListener('click', () => {
+      const data = /** @type {HTMLElement} */ (b).dataset
+      const r = incoming[Number(data.in)]
       if (!r) return
-      if (b.dataset.act === 'accept') f.accept(r.pubkey).catch((e) => console.warn('[dotrino-friend-requests] accept failed', e?.code || '', e?.message))
-      else f.dismiss(r.pubkey, 'in')
+      if (data.act === 'accept') friends.accept(r.pubkey).catch((/** @type {import('./types.js').Thrown | undefined} */ e) => console.warn('[dotrino-friend-requests] accept failed', e?.code || '', e?.message))
+      else friends.dismiss(r.pubkey, 'in')
     }))
-    this.shadowRoot.querySelectorAll('button[data-out]').forEach((b) => b.addEventListener('click', () => {
-      const r = outgoing[Number(b.dataset.out)]
-      if (r) f.dismiss(r.pubkey, 'out')
+    this._sr.querySelectorAll('button[data-out]').forEach((b) => b.addEventListener('click', () => {
+      const r = outgoing[Number(/** @type {HTMLElement} */ (b).dataset.out)]
+      if (r) friends.dismiss(r.pubkey, 'out')
     }))
   }
 }

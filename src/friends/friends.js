@@ -13,9 +13,20 @@
 import { createFriendBook, sameKey, sanitizeNickname } from './book.js'
 import { createRequestInbox } from './inbox.js'
 
+/**
+ * @typedef {import('./types.js').Peer} Peer
+ * @typedef {import('./types.js').Who} Who
+ * @typedef {import('./types.js').FriendPayload} FriendPayload
+ * @typedef {import('./types.js').MessageMeta} MessageMeta
+ * @typedef {import('./types.js').ProfileCard} ProfileCard
+ * @typedef {import('./types.js').RedeemResult} RedeemResult
+ * @typedef {import('./types.js').Thrown} Thrown
+ */
+
 // Del mejor camino al peor (la escalera del transporte), para decir por dónde va un amigo con
 // varios aparatos. Lo que no esté en la lista cuenta como el peor.
 const ROUTE_ORDER = ['socket', 'direct', 'bluetooth', 'turn', 'webrtc', 'proxy', 'offline']
+/** @param {string} r */
 const rank = (r) => { const i = ROUTE_ORDER.indexOf(r); return i < 0 ? ROUTE_ORDER.length : i }
 
 export const REQUEST = 'CONTACT_REQUEST'
@@ -23,15 +34,24 @@ export const ACCEPT = 'CONTACT_ACCEPT'
 
 /** El alfabeto de los códigos del proxio, sin lo que se confunde al leer o al dictar. */
 export const CODE_RE = /^[1-9ACDEFHJKMNOPQRTUVWXY]{6}$/
+/** @type {Record<string, string>} */
 const CONFUSABLES = { I: '1', L: '1', S: '5', Z: '2', B: '8', G: '6', 0: 'O' }
 
-/** Normaliza lo tecleado: mayúsculas, sin separadores, y lo que nunca se emite traducido. */
+/**
+ * Normaliza lo tecleado: mayúsculas, sin separadores, y lo que nunca se emite traducido.
+ * @param {unknown} raw
+ * @returns {string}
+ */
 export const normalizeCode = (raw) => [...String(raw || '').toUpperCase()]
   .filter((c) => c !== ' ' && c !== '-' && c !== '_')
   .map((c) => CONFUSABLES[c] ?? c)
   .join('')
 
-/** El código de lo que devolvió un escáner: un enlace con `#add=` o el código pelado. */
+/**
+ * El código de lo que devolvió un escáner: un enlace con `#add=` o el código pelado.
+ * @param {unknown} text
+ * @returns {string}
+ */
 export const codeFromText = (text) => {
   const raw = String(text || '').trim()
   const m = raw.match(/[#&?]add=([^&\s]+)/i)
@@ -39,29 +59,33 @@ export const codeFromText = (text) => {
 }
 
 /**
- * @param {object} o
- * @param {any} o.identity    `@dotrino/identity`
- * @param {any} o.client      `@dotrino/proxy-client` (WebSocketProxyClient), ya con `requireSealed`
- * @param {() => string} o.nickname          tu apodo, tal cual lo enseña la app
- * @param {any} [o.version]                   lo que tu app anuncia de sí (`@dotrino/compat`, §14)
- * @param {any} [o.book]                      una libreta ya hecha (`createFriendBook`)
- * @param {any} [o.inbox]                     una bandeja ya hecha (`createRequestInbox`)
- * @param {string | (() => string)} [o.inboxKey]  la clave de la bandeja, si no se pasa `inbox`
- * @param {object} [o.hooks]
- * @param {(pubkey: string, payload: any) => any} [o.hooks.onProfile]  llegó su versión/tarjeta
- * @param {(from: string, to: string) => any} [o.hooks.onMoved]  un amigo pasó de aparato a cuenta
- * @param {(account: string, o: {token?: string, device?: string}) => any} [o.hooks.onFriend]  ya sois amigos
- * @param {(request: any) => any} [o.hooks.onRequest]  llegó una solicitud a la bandeja
- * @param {(account: string) => Promise<boolean>} [o.hooks.isVouched]  ¿alguien de tu red lo avala?
+ * Las opciones, una a una (`FriendsOptions` en `types.d.ts`):
+ *   - `identity`  `@dotrino/identity` (lo que usa: `FriendsIdentity`)
+ *   - `client`    `@dotrino/proxy-client` (WebSocketProxyClient), ya con `requireSealed`
+ *   - `nickname`  tu apodo, tal cual lo enseña la app
+ *   - `version`   lo que tu app anuncia de sí (`@dotrino/compat`, §14)
+ *   - `book`      una libreta ya hecha (`createFriendBook`)
+ *   - `inbox`     una bandeja ya hecha (`createRequestInbox`)
+ *   - `inboxKey`  la clave de la bandeja, si no se pasa `inbox`
+ *   - `hooks`     `onProfile` (llegó su versión/tarjeta), `onMoved` (un amigo pasó de aparato a
+ *                 cuenta), `onFriend` (ya sois amigos), `onRequest` (llegó una solicitud a la
+ *                 bandeja), `isVouched` (¿alguien de tu red lo avala?)
+ *
+ * @param {import('./types.js').FriendsOptions} o
+ * @returns {import('./types.js').Friends}
  */
-export function createFriends ({ identity, client, nickname, version = null, book = null, inbox = null, inboxKey = 'dotrino-friends:requests', hooks = {}, pinned = [] }) {
-  book = book || createFriendBook({ identity, pinned })
-  inbox = inbox || createRequestInbox({ key: inboxKey })
+export function createFriends ({ identity, client, nickname, version = null, book: givenBook = null, inbox: givenInbox = null, inboxKey = 'dotrino-friends:requests', hooks = {}, pinned = [] }) {
+  const book = givenBook || createFriendBook({ identity, pinned })
+  const inbox = givenInbox || createRequestInbox({ key: inboxKey })
 
   // Presencia de ESTA sesión: qué token tiene cada amigo ahora, y qué token tiene cada aparato.
+  /** @type {Map<string, string>} */
   const online = new Map()          // cuenta → token
+  /** @type {Map<string, string>} */
   const deviceTokens = new Map()    // pubkey de aparato → token
+  /** @type {Set<string>} */
   const greeted = new Set()         // tokens a los que ya saludó el transporte
+  /** @type {Set<() => void>} */
   const listeners = new Set()
   const changed = () => { for (const f of listeners) { try { f() } catch (_) {} } }
   inbox.onChange(changed)
@@ -69,7 +93,9 @@ export function createFriends ({ identity, client, nickname, version = null, boo
 
   // ---------- tu código para que te añadan ----------
 
+  /** @type {string | null} */
   let code = null
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let codeTimer = null
   /**
    * Pide al proxio un código de 6 caracteres (una CITA: caduca en minutos y resuelve a esta
@@ -83,7 +109,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       code = res?.code || null
       const left = (res?.expiresAt || 0) - Date.now()
       // `unref`: en Node, renovar el código no mantiene vivo el proceso.
-      if (left > 10000) { codeTimer = setTimeout(refreshCode, left - 5000); codeTimer.unref?.() }
+      // (En el navegador `setTimeout` da un número y no hay `unref`: de ahí el `?.`.)
+      if (left > 10000) { codeTimer = setTimeout(refreshCode, left - 5000); /** @type {{ unref?: () => void }} */ (codeTimer).unref?.() }
     } catch (_) { code = null }
     changed()
     return code
@@ -99,7 +126,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
    * Canjea el código de otra persona. `reason` distingue «no hay red» de «ese código no vale»:
    * se arreglan distinto, y decir lo segundo cuando pasa lo primero manda a buscar un problema
    * que no existe. Se mira `e.code`, nunca el texto.
-   * @returns {Promise<{ok: boolean, instance?: string, publickey?: string, reason?: 'offline'|'invalid'|'own'}>}
+   * @param {unknown} raw
+   * @returns {Promise<RedeemResult>}
    */
   const redeemCode = async (raw) => {
     const c = normalizeCode(raw)
@@ -110,7 +138,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       const res = await client.redeemPairingCode(c)
       if (res?.ok && res.instance) return res
       return { ok: false, reason: 'invalid' }
-    } catch (e) {
+    } catch (thrown) {
+      const e = /** @type {Thrown | undefined} */ (thrown)
       const offline = e?.code === 'NOT_CONNECTED' || e?.code === 'REQUEST_TIMEOUT'
       return { ok: false, reason: offline ? 'offline' : 'invalid' }
     }
@@ -125,6 +154,10 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   }
 
   /** Todas las llaves de cifrado que conozco de un amigo: la guardada y las de su tarjeta. */
+  /**
+   * @param {Peer | null | undefined} c
+   * @returns {string[]}
+   */
   const knownEncPubs = (c) => {
     const out = []
     if (c?.encryptionPubkey) out.push(c.encryptionPubkey)
@@ -135,10 +168,13 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   /**
    * QUIÉN MANDÓ ESTO, de verdad. Su identidad la dice el proxio (`fromPubkey`, por pubkey) o el
    * saludo (por token); vale solo si la llave que selló el sobre es de esa identidad.
-   * @returns {Promise<{pubkey: string, contact: any, encPub: string, device: string} | null>}
+   * @param {string | null} fromToken
+   * @param {MessageMeta} meta
+   * @returns {Promise<Who | null>}
    */
   const authenticate = async (fromToken, meta) => {
-    let claimed = meta.fromPubkey || client.pubkeyOfToken?.(fromToken) || null
+    // Sin token no hay a quién preguntar (`pubkeyOfToken(null)` daba null igual).
+    let claimed = meta.fromPubkey || (fromToken && client.pubkeyOfToken?.(fromToken)) || null
     if (!claimed && fromToken) claimed = await client.whoIs(fromToken).catch(() => null)
     const senderEncPub = meta.senderEncPub
     if (!claimed || !senderEncPub) return null
@@ -147,7 +183,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       return { pubkey: contact.publickey, contact, encPub: senderEncPub, device: claimed }
     }
     let announced = null
-    try { announced = await client.encPubOf(claimed) } catch (e) {
+    try { announced = await client.encPubOf(claimed) } catch (thrown) {
+      const e = /** @type {Thrown | undefined} */ (thrown)
       console.warn('[friends] could not verify the sender key:', e?.code || '', e?.message)
       return null
     }
@@ -158,7 +195,11 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     return { pubkey: contact?.publickey || claimed, contact: contact || null, encPub: senderEncPub, device: claimed }
   }
 
-  /** Su versión y su tarjeta, venga en el mensaje que venga. */
+  /**
+   * Su versión y su tarjeta, venga en el mensaje que venga.
+   * @param {string} pubkey
+   * @param {FriendPayload | null | undefined} payload
+   */
   const noteProfile = async (pubkey, payload) => {
     try { await hooks.onProfile?.(pubkey, payload) } catch (_) {}
     if (!payload?.card) return
@@ -167,13 +208,23 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       if (r && !r.adopted && r.reason === 'master-changed') {
         console.warn('[friends] the card of %s is signed by another device: not adopted silently', String(pubkey).slice(0, 24))
       }
-    } catch (e) { console.warn('[friends] adoptPeerCard:', e?.message || e) }
+    } catch (e) { console.warn('[friends] adoptPeerCard:', /** @type {Thrown | undefined} */ (e)?.message || e) }
   }
 
-  /** La CUENTA de quien escribe: la de su tarjeta si la firmó su perfil y la trajo el propio aparato. */
+  /**
+   * La CUENTA de quien escribe: la de su tarjeta si la firmó su perfil y la trajo el propio aparato.
+   * @param {Who} who
+   * @param {FriendPayload | null | undefined} payload
+   * @returns {string}
+   */
   const accountOf = (who, payload) => who.contact?.publickey || book.accountFromCard(payload?.card, who.device) || who.pubkey
 
-  /** Un amigo guardado por la llave de un aparato pasa a su cuenta cuando ese aparato trae la tarjeta. */
+  /**
+   * Un amigo guardado por la llave de un aparato pasa a su cuenta cuando ese aparato trae la tarjeta.
+   * @param {Who} who
+   * @param {FriendPayload | null | undefined} payload
+   * @returns {Promise<Peer | null>}
+   */
   const upgradeToAccount = async (who, payload) => {
     const c = who.contact
     if (!c || !sameKey(c.publickey, who.device)) return c
@@ -184,7 +235,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       const token = online.get(c.publickey)
       if (token) { online.delete(c.publickey); online.set(account, token) }
       await hooks.onMoved?.(c.publickey, account)
-    } catch (e) {
+    } catch (thrown) {
+      const e = /** @type {Thrown | undefined} */ (thrown)
       console.warn('[friends] could not move the contact to its account:', e?.code || '', e?.message)
       return c
     }
@@ -193,12 +245,17 @@ export function createFriends ({ identity, client, nickname, version = null, boo
 
   // ---------- presencia ----------
 
+  /**
+   * @param {string} pubkey
+   * @param {string | null | undefined} token
+   */
   const markOnline = (pubkey, token) => {
     if (!token) return
     online.set(pubkey, token)
     if (book.find(pubkey)) book.update(pubkey, { lastToken: token }).catch(() => {})
     changed()
   }
+  /** @param {string} token */
   const markOffline = (token) => {
     let any = false
     for (const [pk, tk] of online) if (tk === token) { online.delete(pk); any = true }
@@ -217,12 +274,18 @@ export function createFriends ({ identity, client, nickname, version = null, boo
    * `queue`: por pubkey aunque esté en línea — la cola del proxio, que lo guarda 24 h y se lo
    * entrega al reconectar. Es el reintento de lo que salió en vivo y nadie confirmó.
    */
+  /**
+   * @param {string} pubkey
+   * @param {unknown} payload
+   * @param {{ quiet?: boolean, queue?: boolean }} [opts]
+   */
   const send = async (pubkey, payload, { quiet = false, queue = false } = {}) => {
     const c = book.find(pubkey)
     if (!c) throw Object.assign(new Error('friends: not a contact'), { code: 'not-contact' })
     const recipients = book.recipientsOf(c.publickey)
     if (!recipients.length) throw Object.assign(new Error('friends: no device of this account is known yet'), { code: 'no-devices' })
     let sent = 0
+    /** @type {unknown} */
     let last = null
     for (const r of recipients) {
       const token = queue ? null : (deviceTokens.get(r.pubkey) || (recipients.length === 1 ? online.get(c.publickey) : null))
@@ -241,12 +304,18 @@ export function createFriends ({ identity, client, nickname, version = null, boo
    * POR DÓNDE VA un amigo ahora: el mejor camino entre sus aparatos conectados, u `offline` si no
    * hay ninguno (lo suyo espera en el proxio).
    */
+  /**
+   * @param {string} pubkey
+   * @returns {Promise<string>}
+   */
   const routeOf = async (pubkey) => {
     const c = book.find(pubkey)
     if (!c || !online.has(c.publickey)) return 'offline'
+    /** @type {Set<string>} */
     const tokens = new Set()
-    for (const r of book.recipientsOf(c.publickey)) if (deviceTokens.get(r.pubkey)) tokens.add(deviceTokens.get(r.pubkey))
-    if (online.get(c.publickey)) tokens.add(online.get(c.publickey))
+    for (const r of book.recipientsOf(c.publickey)) { const t = deviceTokens.get(r.pubkey); if (t) tokens.add(t) }
+    const live = online.get(c.publickey)
+    if (live) tokens.add(live)
     let best = 'offline'
     for (const t of tokens) {
       const r = await client.routeTo(t)
@@ -257,6 +326,10 @@ export function createFriends ({ identity, client, nickname, version = null, boo
 
   // ---------- solicitudes ----------
 
+  /**
+   * @param {string} pubkey
+   * @param {{ nickname?: string, token?: string | null, encryptionPubkey?: string, device?: string | null }} o
+   */
   const becomeFriends = async (pubkey, { nickname: nick, token, encryptionPubkey, device = null }) => {
     const existing = book.find(pubkey)
     await book.add({
@@ -270,6 +343,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     try { await hooks.onFriend?.(existing?.publickey || pubkey, { token, device }) } catch (_) {}
   }
 
+  /** @param {string} pubkey */
   const replyAccept = async (pubkey) => send(pubkey, { type: ACCEPT, ...(await me()) })
 
   /**
@@ -277,6 +351,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
    * `pubkey` salen de canjear su código; con su `card` (un enlace `#to=`) se le escribe a todos
    * sus aparatos con las llaves de cifrado que ella misma lista.
    */
+  /** @param {{ token?: string | null, pubkey: string, alias?: string, card?: ProfileCard | null }} o */
   const request = async ({ token = null, pubkey, alias = '', card = null }) => {
     if (!pubkey) throw Object.assign(new Error('friends: the code did not say whose it is'), { code: 'no-peer-identity' })
     // Si ya me lo pidió, esto es aceptar: los dos lo quieren.
@@ -285,11 +360,12 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     let account = null
     if (card) {
       try { await book.adoptCard(card); account = book.accountFromCard(card, pubkey) } catch (e) {
-        console.warn('[friends] the card in the link could not be adopted:', e?.message || e)
+        console.warn('[friends] the card in the link could not be adopted:', /** @type {Thrown | undefined} */ (e)?.message || e)
       }
     }
     if (account) {
       let sent = 0
+      /** @type {unknown} */
       let last = null
       for (const r of book.recipientsOf(account)) {
         try { await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub }); sent++ } catch (e) { last = e }
@@ -304,15 +380,22 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   }
 
   /** Canjea un código y pide ser amigos. Lanza con `code`: `invalid`, `own`, `offline`, `no-peer-identity`. */
+  /**
+   * @param {unknown} raw
+   * @param {string} [alias]
+   */
   const requestByCode = async (raw, alias = '') => {
     const res = await redeemCode(raw)
     if (!res.ok) throw Object.assign(new Error(`friends: the code was not redeemed (${res.reason})`), { code: res.reason })
-    const pubkey = res.publickey || await client.whoIs(res.instance).catch(() => null)
+    // Con `ok`, `redeemCode` garantiza `instance` (sin ella devuelve `invalid`).
+    const instance = /** @type {string} */ (res.instance)
+    const pubkey = res.publickey || await client.whoIs(instance).catch(() => null)
     if (!pubkey) throw Object.assign(new Error('friends: nobody answered for that code'), { code: 'offline' })
-    await request({ token: res.instance, pubkey, alias })
+    await request({ token: instance, pubkey, alias })
   }
 
   /** Acepta una solicitud: amigos en los dos lados. Nada entra a ningún chat. */
+  /** @param {string} pubkey */
   const accept = async (pubkey) => {
     const r = inbox.get(pubkey, 'in')
     if (!r) return
@@ -322,8 +405,17 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   }
 
   /** Descarta una que llegó, o cancela una que mandé. Al otro no se le dice. */
+  /**
+   * @param {string} pubkey
+   * @param {'in' | 'out'} [dir]
+   */
   const dismiss = (pubkey, dir = 'in') => inbox.remove(pubkey, dir)
 
+  /**
+   * @param {string | null} fromToken
+   * @param {Who} who
+   * @param {FriendPayload} payload
+   */
   const onRequest = async (fromToken, who, payload) => {
     const nick = sanitizeNickname(payload.nickname)
     await noteProfile(who.pubkey, payload)
@@ -341,11 +433,17 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       return
     }
     const vouched = !!(await hooks.isVouched?.(account).catch(() => false))
+    /** @type {import('./types.js').FriendRequest} */
     const entry = { pubkey: account, dir: 'in', nickname: nick, token: fromToken, encryptionPubkey: who.encPub, ts: Date.now(), vouched }
     inbox.upsert(entry)
     try { await hooks.onRequest?.(entry) } catch (_) {}
   }
 
+  /**
+   * @param {string | null} fromToken
+   * @param {Who} who
+   * @param {FriendPayload} payload
+   */
   const onAccept = async (fromToken, who, payload) => {
     await noteProfile(who.pubkey, payload)
     const contact = await upgradeToAccount(who, payload)
@@ -362,6 +460,11 @@ export function createFriends ({ identity, client, nickname, version = null, boo
    * `null` si no hay que mirarlo más (sin sellar, sin autenticar, bloqueado), o `{ who, handled }`:
    * `handled` si era del protocolo de amigos; si no, la app sigue con `who` (que trae `contact`
    * solo si es amigo: lo de un desconocido no va a ningún sitio).
+   */
+  /**
+   * @param {string | null} fromToken
+   * @param {any} payload  lo que llegó, sin validar: aquí mismo se mira que sea un objeto con `type`
+   * @param {MessageMeta} [meta]
    */
   const receive = async (fromToken, payload, meta = {}) => {
     if (!payload || typeof payload !== 'object' || typeof payload.type !== 'string') return null
@@ -386,10 +489,15 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     receive, send, routeOf, authenticate, noteProfile, upgradeToAccount, accountOf, me,
     // presencia
     markOnline, markOffline,
+    /** @param {string} pubkey */
     isOnline: (pubkey) => online.has(pubkey),
+    /** @param {string} pubkey */
     liveTokenFor: (pubkey) => online.get(pubkey) || null,
+    /** @param {string} pubkey */
     tokenFor: (pubkey) => online.get(pubkey) || book.find(pubkey)?.lastToken || null,
+    /** @param {string} token */
     forgetDevice: (token) => { for (const [pk, tk] of deviceTokens) if (tk === token) deviceTokens.delete(pk); greeted.delete(token) },
+    /** @param {() => void} f */
     onChange (f) { listeners.add(f); return () => listeners.delete(f) },
     close () { if (codeTimer) clearTimeout(codeTimer); codeTimer = null },
   }

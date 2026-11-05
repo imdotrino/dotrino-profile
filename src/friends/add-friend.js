@@ -14,6 +14,14 @@ import '@dotrino/qr'
 import { TEXTS, langOf, escapeHtml } from './i18n.js'
 import { CODE_RE, normalizeCode, codeFromText } from './friends.js'
 
+/**
+ * @typedef {import('./types.js').Friends} Friends
+ * @typedef {import('./types.js').ProfileCard} ProfileCard
+ * @typedef {{ pubkey: string, nickname?: string, card?: ProfileCard | null }} PeerLink
+ * @typedef {import('@dotrino/qr').DotrinoQr} DotrinoQr
+ * @typedef {import('@dotrino/qr').DotrinoQrScan} DotrinoQrScan
+ */
+
 const STYLE = `
 :host { display: block; font-family: var(--dt-font, inherit); color: var(--dt-text, inherit); }
 * { box-sizing: border-box; }
@@ -44,18 +52,24 @@ export class DotrinoAddFriend extends HTMLElement {
 
   constructor () {
     super()
-    this.attachShadow({ mode: 'open' })
+    /** El mismo que `this.shadowRoot`, que el tipo da por posiblemente nulo. */
+    this._sr = this.attachShadow({ mode: 'open' })
+    /** @type {Friends | null} */
     this._friends = null
+    /** @type {PeerLink | null} */
     this._peer = null
+    /** @type {'add' | 'mine'} */
     this._tab = 'add'
     this._code = ''
     this._alias = ''
     this._error = ''
     this._sending = false
     this._scan = false
+    /** @type {(() => void) | null} */
     this._off = null
   }
 
+  /** @param {Friends | null} f */
   set friends (f) {
     this._off?.()
     this._friends = f
@@ -65,16 +79,25 @@ export class DotrinoAddFriend extends HTMLElement {
   }
   get friends () { return this._friends }
 
-  /** `{ pubkey, nickname?, card? }`: a quién (un enlace `#to=`). */
+  /**
+   * `{ pubkey, nickname?, card? }`: a quién (un enlace `#to=`).
+   * @param {PeerLink | null} p
+   */
   set peer (p) { this._peer = p || null; if (p?.nickname && !this._alias) this._alias = p.nickname; this._render() }
   get peer () { return this._peer }
 
   connectedCallback () {
     this._tab = this.getAttribute('tab') === 'mine' ? 'mine' : 'add'
-    if (this.getAttribute('code')) this._code = this.getAttribute('code')
+    const code = this.getAttribute('code')
+    if (code) this._code = code
     this._render()
   }
   disconnectedCallback () { this._off?.(); this._off = null }
+  /**
+   * @param {string} name
+   * @param {string | null} _o
+   * @param {string | null} v
+   */
   attributeChangedCallback (name, _o, v) {
     if (name === 'tab') this._tab = v === 'mine' ? 'mine' : 'add'
     if (name === 'code' && v) this._code = v
@@ -120,7 +143,7 @@ export class DotrinoAddFriend extends HTMLElement {
         <div class="qr" id="qr"></div>`
     }
     const adding = this._peer || this._tab === 'add'
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+    this._sr.innerHTML = `<style>${STYLE}</style>
       ${tabs}
       <div class="pane">${pane}
         ${this._error && adding ? `<p class="error" role="alert">${escapeHtml(this._error)}</p>` : ''}
@@ -139,44 +162,52 @@ export class DotrinoAddFriend extends HTMLElement {
 
   /** El código propio y su QR, que cambian solos (se renueva) sin rehacer la pestaña. */
   _renderMine () {
-    const box = this.shadowRoot.getElementById('mycode')
+    const box = this._sr.getElementById('mycode')
     if (!box) return
     box.textContent = this._friends?.code || '…'
-    this.shadowRoot.getElementById('copy').disabled = !this._friends?.code
-    const qr = this.shadowRoot.getElementById('qr')
+    // `#copy` y `#qr` van en la misma pestaña que `#mycode`: si está uno, están los tres.
+    const copy = /** @type {HTMLButtonElement} */ (this._sr.getElementById('copy'))
+    copy.disabled = !this._friends?.code
+    const qr = /** @type {HTMLElement} */ (this._sr.getElementById('qr'))
     const link = this._link()
     if (!link) { qr.innerHTML = ''; return }
+    /** @type {DotrinoQr | null} */
     let el = qr.querySelector('dotrino-qr')
     if (!el) {
       qr.innerHTML = `<dotrino-qr size="190" data-testid="my-qr"></dotrino-qr><p class="hint">${this._t.qrHint}</p>`
-      el = qr.querySelector('dotrino-qr')
+      el = /** @type {DotrinoQr} */ (qr.querySelector('dotrino-qr'))
     }
     el.value = link
   }
 
   _wire () {
-    const $ = (id) => this.shadowRoot.getElementById(id)
-    this.shadowRoot.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-      this._tab = b.dataset.tab; this._error = ''; this._render()
+    /** @param {string} id */
+    const $ = (id) => this._sr.getElementById(id)
+    /** @param {Event} e */
+    const valueOf = (e) => /** @type {HTMLInputElement} */ (e.target).value
+    this._sr.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+      this._tab = /** @type {'add' | 'mine'} */ (/** @type {HTMLElement} */ (b).dataset.tab); this._error = ''; this._render()
     }))
-    $('code')?.addEventListener('input', (e) => { this._code = e.target.value })
-    $('code')?.addEventListener('keyup', (e) => { if (e.key === 'Enter') this._submit() })
-    $('alias')?.addEventListener('input', (e) => { this._alias = e.target.value })
+    $('code')?.addEventListener('input', (e) => { this._code = valueOf(e) })
+    $('code')?.addEventListener('keyup', (e) => { if (/** @type {KeyboardEvent} */ (e).key === 'Enter') this._submit() })
+    $('alias')?.addEventListener('input', (e) => { this._alias = valueOf(e) })
     $('paste')?.addEventListener('click', async () => {
       try { const v = await navigator.clipboard.readText(); if (v) { this._code = v; this._render() } } catch (_) {}
     })
     $('copy')?.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(this._friends?.code || '') } catch (_) {}
     })
-    $('cancel').addEventListener('click', () => this.dispatchEvent(new CustomEvent('dotrino-friend-cancel', { bubbles: true, composed: true })))
+    // `#cancel` y el escáner van siempre en lo que pinta `_render`.
+    const cancel = /** @type {HTMLElement} */ ($('cancel'))
+    cancel.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dotrino-friend-cancel', { bubbles: true, composed: true })))
     $('done')?.addEventListener('click', () => this.dispatchEvent(new CustomEvent('dotrino-friend-cancel', { bubbles: true, composed: true })))
     $('send')?.addEventListener('click', () => this._submit())
-    const scanner = this.shadowRoot.querySelector('dotrino-qr-scan')
+    const scanner = /** @type {DotrinoQrScan} */ (this._sr.querySelector('dotrino-qr-scan'))
     $('scan')?.addEventListener('click', () => { scanner.open = true })
     scanner.addEventListener('dotrino-qr-cancelled', () => { scanner.open = false })
     scanner.addEventListener('dotrino-qr-scanned', (e) => {
       scanner.open = false
-      const c = codeFromText(e.detail?.text)
+      const c = codeFromText(/** @type {CustomEvent<{ text?: string } | undefined>} */ (e).detail?.text)
       if (!CODE_RE.test(c)) { this._error = this._t.errNoCode; this._render(); return }
       this._code = c
       this._submit()
@@ -200,9 +231,12 @@ export class DotrinoAddFriend extends HTMLElement {
       this._sending = false
       this._render()
       this.dispatchEvent(new CustomEvent('dotrino-friend-requested', { bubbles: true, composed: true, detail: { pubkey } }))
-    } catch (e) {
+    } catch (thrown) {
+      const e = /** @type {import('./types.js').Thrown | undefined} */ (thrown)
       console.warn('[dotrino-add-friend] request failed', e?.code || '', e?.message)
-      this._error = { invalid: t.errInvalid, own: t.errOwn, offline: t.errOffline }[e?.code] || t.errSend
+      /** @type {Record<string, string>} */
+      const byCode = { invalid: t.errInvalid, own: t.errOwn, offline: t.errOffline }
+      this._error = byCode[e?.code || ''] || t.errSend
       this._sending = false
       this._render()
     }
