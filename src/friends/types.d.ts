@@ -43,7 +43,13 @@ export interface FriendsIdentity {
   setRating (publickey: string, rating: number, notes?: string): Promise<unknown>
   adoptPeerCard (card: ProfileCard): Promise<AdoptResult>
   profileCard? (): Promise<ProfileCard | null>
+  /** El acta de la cuenta: de ella salen MIS OTROS APARATOS (0.22.0). */
+  profileActa? (): Promise<{ acta: { members?: Array<{ pub: string; encPub?: string; label?: string; cn?: string }> } } | null>
+  me?: { publickey?: string } | null
 }
+
+/** Otro aparato de MI cuenta (un miembro del acta con llave de cifrado que no es un servicio). */
+export interface OwnDevice { pub: string; label: string | null; encPub: string }
 
 /** El cliente del transporte: `WebSocketProxyClient` de `@dotrino/proxy-client`, ya con `requireSealed`. */
 export type FriendsClient = WebSocketProxyClient
@@ -68,7 +74,7 @@ export interface MessageMeta {
 }
 
 export interface FriendRequest { pubkey: string; dir: 'in' | 'out'; nickname: string; token: string | null; encryptionPubkey?: string; ts: number; vouched?: boolean }
-export interface Who { pubkey: string; contact: Peer | null; encPub: string; device: string }
+export interface Who { pubkey: string; contact: Peer | null; encPub: string; device: string; /** si lo mandó otro aparato de MI cuenta (0.22.0) */ own?: OwnDevice | null }
 export interface Recipient { pubkey: string; encPub?: string }
 
 export interface FriendBook {
@@ -144,6 +150,12 @@ export interface Friends {
   receive (fromToken: string | null, payload: unknown, meta?: MessageMeta): Promise<{ who: Who; handled: boolean } | null>
   send (pubkey: string, payload: unknown, opts?: { quiet?: boolean, queue?: boolean }): Promise<void>
   routeOf (pubkey: string): Promise<string>
+  /** Mis otros aparatos, según el acta (0.22.0). */
+  ownDevices (): Promise<OwnDevice[]>
+  /** El aparato de mi cuenta con esa llave, o null; trae el acta si no lo conoce. */
+  ownDevice (pub: string): Promise<OwnDevice | null>
+  /** Sella `payload` a otro aparato de mi cuenta, por su pubkey (cola de 24 h si está apagado). */
+  sendOwn (pub: string, payload: unknown, opts?: { quiet?: boolean }): Promise<void>
   authenticate (fromToken: string | null, meta: MessageMeta): Promise<Who | null>
   noteProfile (pubkey: string, payload: FriendPayload | null | undefined): Promise<void>
   upgradeToAccount (who: Who, payload: FriendPayload | null | undefined): Promise<Peer | null>

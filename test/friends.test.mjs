@@ -176,3 +176,52 @@ test('queue: aunque esté en línea, sale por pubkey (la cola del proxio), no po
   await ana.friends.send('PK-Beto', { type: 'DM', text: 'a la cola' }, { queue: true })
   assert.deepEqual(ana.via, ['token', 'pubkey'])
 })
+
+// ---------- mis otros aparatos (0.22.0) ----------
+
+/** Ana con un acta: su teléfono (ella), su PC (el agente) y la bóveda (un servicio). */
+function anaWithActa (net) {
+  const ana = net.join('Ana')
+  ana.identity.me = { publickey: 'PK-Ana' }
+  ana.identity.acta = { members: [
+    { pub: 'PK-Ana', encPub: 'ENC-Ana' },
+    { pub: 'PK-PC', encPub: 'ENC-PC', label: 'PC de casa' },
+    { pub: 'PK-Vault', encPub: 'ENC-Vault', cn: 'vault' },
+  ] }
+  ana.identity.profileActa = async () => ({ acta: ana.identity.acta })
+  return ana
+}
+
+test('lo que manda otro aparato de mi acta llega con `own`, sin ser amigo', async () => {
+  const ana = anaWithActa(network())
+  const r = await ana.friends.receive(null, { type: 'DM', text: 'vista previa' }, { sealed: true, fromPubkey: 'PK-PC', senderEncPub: 'ENC-PC' })
+  assert.equal(r.handled, false)
+  assert.equal(r.who.contact, null)
+  assert.equal(r.who.own.label, 'PC de casa')
+  assert.equal(r.who.pubkey, 'PK-PC')
+})
+
+test('de mi aparato pero sellado con otra llave que la del acta, no se mira', async () => {
+  const ana = anaWithActa(network())
+  assert.equal(await ana.friends.receive(null, { type: 'DM', text: 'x' }, { sealed: true, fromPubkey: 'PK-PC', senderEncPub: 'ENC-OTRA' }), null)
+})
+
+test('mis aparatos: sin mí ni los servicios', async () => {
+  const ana = anaWithActa(network())
+  assert.deepEqual((await ana.friends.ownDevices()).map((d) => d.label), ['PC de casa'])
+  assert.equal(await ana.friends.ownDevice('PK-Vault'), null)
+  assert.equal(await ana.friends.ownDevice('PK-Ana'), null)
+})
+
+test('sendOwn sella por pubkey a la llave del acta; a quien no es mío, not-own-device', async () => {
+  const net = network()
+  const ana = anaWithActa(net)
+  const sent = []
+  ana.friends.close?.()
+  const client = { sendSealed: async (pk, payload, opts) => { sent.push({ pk, payload, opts }) } }
+  const { createFriends: cf } = await import('../src/friends/index.js')
+  const f = cf({ identity: ana.identity, client, nickname: () => 'Ana', inbox: createRequestInbox({ key: 'x', storage: memoryStorage() }) })
+  await f.sendOwn('PK-PC', { type: 'DM', text: 'hola' }, { quiet: true })
+  assert.deepEqual(sent[0], { pk: 'PK-PC', payload: { type: 'DM', text: 'hola' }, opts: { peerEncPub: 'ENC-PC', quiet: true } })
+  await assert.rejects(f.sendOwn('PK-Nadie', {}), (e) => e.code === 'not-own-device')
+})

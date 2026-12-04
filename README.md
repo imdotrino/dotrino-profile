@@ -130,6 +130,23 @@ await friends.send(pubkey, { type: 'HOLA' })   // a TODOS los aparatos de su cue
 
 La versión nativa (Kotlin y Swift, con «Cerca» por Bluetooth y red local) vive en `dotrino-native`.
 
+### Mis otros aparatos (0.22.0+)
+
+Un mensaje de **otro aparato de tu cuenta** (el agente de terminal de tu PC, tu otro navegador) no
+es de un amigo: quién es lo dice el **acta**, no la libreta. `receive` lo devuelve con
+`who.own = { pub, label, encPub }` (y `contact: null`) cuando el remitente es un miembro del acta
+y selló con SU llave del acta; si selló con otra, se descarta.
+
+```js
+const r = await friends.receive(fromToken, payload, meta)
+if (r?.who.own) { /* un hilo por aparato, con r.who.own.label */ }
+await friends.sendOwn(r.who.own.pub, { type: 'DM_ACK', id }, { quiet: true })  // por pubkey, a su llave del acta
+await friends.ownDevices()   // [{ pub, label, encPub }]: sin este aparato ni los servicios (`cn`)
+```
+
+Necesita `identity.profileActa()` (`@dotrino/identity`). El acta se guarda un minuto; un aparato que
+no conoce la hace traer otra vez (como mucho cada 10 s).
+
 ## Tema (CSS custom properties)
 
 Todas con fallback a las vars del messenger (`--bg-1`, `--accent`, …) y luego a

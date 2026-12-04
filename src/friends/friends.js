@@ -165,6 +165,47 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     return out
   }
 
+  // ---------- mis otros aparatos ----------
+  //
+  // Un mensaje de otro aparato de MI cuenta (el agente de terminal de mi PC, mi otro navegador)
+  // no es de un amigo: quién es lo dice el ACTA, firmada por la cuenta, no la libreta. Se acepta
+  // si la llave que selló el sobre es la que el acta tiene apuntada para ese aparato.
+
+  /** @typedef {{ members?: Array<{ pub: string, encPub?: string, label?: string, cn?: string }> } | null} OwnActa */
+  /** @type {OwnActa} */
+  let ownActa = null
+  let ownAt = 0
+  /** Con `fresh`, se trae el acta aunque se tenga (un aparato recién emparejado), con un freno de 10 s. */
+  const loadOwnActa = async (fresh = false) => {
+    const age = Date.now() - ownAt
+    if (ownActa && (fresh ? age < 10_000 : age < 60_000)) return ownActa
+    if (!fresh && !ownActa && age < 10_000) return null
+    ownAt = Date.now()
+    try { ownActa = (await identity.profileActa?.())?.acta || null } catch (_) { ownActa = null }
+    return ownActa
+  }
+  /** @param {OwnActa} acta @returns {import('./types.js').OwnDevice[]} */
+  const ownMembers = (acta) => (acta?.members || [])
+    .filter((m) => m && typeof m.pub === 'string' && typeof m.encPub === 'string' && m.encPub && !m.cn && !sameKey(m.pub, identity.me?.publickey))
+    .map((m) => ({ pub: m.pub, label: m.label || null, encPub: /** @type {string} */ (m.encPub) }))
+  const ownDevices = async () => ownMembers(await loadOwnActa())
+  /** @param {string} pub */
+  const ownDevice = async (pub) => {
+    if (typeof pub !== 'string' || !pub) return null
+    const find = (/** @type {OwnActa} */ a) => ownMembers(a).find((m) => sameKey(m.pub, pub)) || null
+    return find(await loadOwnActa()) || find(await loadOwnActa(true))
+  }
+  /**
+   * Por pubkey siempre: así el proxio dice quién manda (`fromPubkey`) y, si el aparato está
+   * apagado, espera en la cola.
+   * @param {string} pub @param {unknown} payload @param {{ quiet?: boolean }} [opts]
+   */
+  const sendOwn = async (pub, payload, { quiet = false } = {}) => {
+    const m = await ownDevice(pub)
+    if (!m) throw Object.assign(new Error('friends: not a device of this account'), { code: 'not-own-device' })
+    await client.sendSealed(m.pub, payload, { peerEncPub: m.encPub, quiet })
+  }
+
   /**
    * QUIÉN MANDÓ ESTO, de verdad. Su identidad la dice el proxio (`fromPubkey`, por pubkey) o el
    * saludo (por token); vale solo si la llave que selló el sobre es de esa identidad.
@@ -181,6 +222,16 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     const contact = book.findBySender(claimed)
     if (contact && knownEncPubs(contact).some((k) => sameKey(k, senderEncPub))) {
       return { pubkey: contact.publickey, contact, encPub: senderEncPub, device: claimed }
+    }
+    if (!contact) {
+      const own = await ownDevice(claimed)
+      if (own) {
+        if (!sameKey(own.encPub, senderEncPub)) {
+          console.warn("[friends] message from one of my devices sealed with a key that is not its key in the record: dropped")
+          return null
+        }
+        return { pubkey: own.pub, contact: null, encPub: senderEncPub, device: claimed, own }
+      }
     }
     let announced = null
     try { announced = await client.encPubOf(claimed) } catch (thrown) {
@@ -486,7 +537,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     request, requestByCode, accept, dismiss,
     get incoming () { return inbox.incoming }, get outgoing () { return inbox.outgoing },
     // llegar y escribir
-    receive, send, routeOf, authenticate, noteProfile, upgradeToAccount, accountOf, me,
+    receive, send, routeOf, authenticate, ownDevices, ownDevice, sendOwn, noteProfile, upgradeToAccount, accountOf, me,
     // presencia
     markOnline, markOffline,
     /** @param {string} pubkey */
