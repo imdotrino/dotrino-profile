@@ -186,7 +186,8 @@ function anaWithActa (net) {
   ana.identity.acta = { members: [
     { pub: 'PK-Ana', encPub: 'ENC-Ana' },
     { pub: 'PK-PC', encPub: 'ENC-PC', label: 'PC de casa' },
-    { pub: 'PK-Vault', encPub: 'ENC-Vault', cn: 'vault' },
+    { pub: 'PK-Master', encPub: 'ENC-Master', label: '', caps: ['sealer'] },
+    { pub: 'PK-Vault', encPub: 'ENC-Vault', cn: 'vault', vault: 'PK-Master' },
   ] }
   ana.identity.profileActa = async () => ({ acta: ana.identity.acta })
   return ana
@@ -206,10 +207,11 @@ test('de mi aparato pero sellado con otra llave que la del acta, no se mira', as
   assert.equal(await ana.friends.receive(null, { type: 'DM', text: 'x' }, { sealed: true, fromPubkey: 'PK-PC', senderEncPub: 'ENC-OTRA' }), null)
 })
 
-test('mis aparatos: sin mí ni los servicios', async () => {
+test('mis aparatos: sin mí, los servicios ni la maestra de la bóveda', async () => {
   const ana = anaWithActa(network())
   assert.deepEqual((await ana.friends.ownDevices()).map((d) => d.label), ['PC de casa'])
   assert.equal(await ana.friends.ownDevice('PK-Vault'), null)
+  assert.equal(await ana.friends.ownDevice('PK-Master'), null, 'the vault master is not a device')
   assert.equal(await ana.friends.ownDevice('PK-Ana'), null)
 })
 

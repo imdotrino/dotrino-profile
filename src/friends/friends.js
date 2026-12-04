@@ -171,7 +171,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   // no es de un amigo: quién es lo dice el ACTA, firmada por la cuenta, no la libreta. Se acepta
   // si la llave que selló el sobre es la que el acta tiene apuntada para ese aparato.
 
-  /** @typedef {{ members?: Array<{ pub: string, encPub?: string, label?: string, cn?: string }> } | null} OwnActa */
+  /** @typedef {{ members?: Array<{ pub: string, encPub?: string, label?: string, cn?: string, vault?: string }> } | null} OwnActa */
   /** @type {OwnActa} */
   let ownActa = null
   let ownAt = 0
@@ -185,9 +185,14 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     return ownActa
   }
   /** @param {OwnActa} acta @returns {import('./types.js').OwnDevice[]} */
-  const ownMembers = (acta) => (acta?.members || [])
-    .filter((m) => m && typeof m.pub === 'string' && typeof m.encPub === 'string' && m.encPub && !m.cn && !sameKey(m.pub, identity.me?.publickey))
-    .map((m) => ({ pub: m.pub, label: m.label || null, encPub: /** @type {string} */ (m.encPub) }))
+  const ownMembers = (acta) => {
+    // La MAESTRA de una bóveda no es un aparato (la nombra su llave de comunicación, `cn: 'vault'`).
+    const masters = (acta?.members || []).filter((m) => m?.cn === 'vault' && typeof m.vault === 'string').map((m) => /** @type {string} */ (m.vault))
+    return (acta?.members || [])
+      .filter((m) => m && typeof m.pub === 'string' && typeof m.encPub === 'string' && m.encPub && !m.cn &&
+        !sameKey(m.pub, identity.me?.publickey) && !masters.some((v) => sameKey(v, m.pub)))
+      .map((m) => ({ pub: m.pub, label: m.label || null, encPub: /** @type {string} */ (m.encPub) }))
+  }
   const ownDevices = async () => ownMembers(await loadOwnActa())
   /** @param {string} pub */
   const ownDevice = async (pub) => {
