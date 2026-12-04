@@ -5,7 +5,7 @@ import type {
 export type {
   ProfileCardKey, ProfileCard, Peer, AdoptResult, FriendsIdentity, FriendsClient, FriendPayload, MessageMeta,
   FriendRequest, Who, Recipient, FriendBook, KeyValueStorage, RequestInbox, RedeemResult, FriendsHooks,
-  FriendsOptions, Friends
+  FriendsOptions, Friends, OwnDevice
 } from './types.js'
 
 export function createFriends (o: FriendsOptions): Friends
