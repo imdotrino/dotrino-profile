@@ -44,6 +44,8 @@ export interface FriendsIdentity {
   adoptPeerCard (card: ProfileCard): Promise<AdoptResult>
   profileCard? (): Promise<ProfileCard | null>
   /** El acta de la cuenta: de ella salen MIS OTROS APARATOS (0.22.0). */
+  /** Pide la lista a la bóveda y, con ella, pone al día el acta (para un aparato recién emparejado). */
+  listVaultDevices? (): Promise<unknown>
   profileActa? (): Promise<{ acta: { members?: Array<{ pub: string; encPub?: string; label?: string; cn?: string; vault?: string }> } } | null>
   me?: { publickey?: string } | null
 }

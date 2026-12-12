@@ -202,6 +202,21 @@ test('lo que manda otro aparato de mi acta llega con `own`, sin ser amigo', asyn
   assert.equal(r.who.pubkey, 'PK-PC')
 })
 
+test('un aparato emparejado después se reconoce: se pone al día el acta, y se pregunta una vez', async () => {
+  const net = network()
+  const ana = anaWithActa(net)
+  let asked = 0
+  ana.identity.listVaultDevices = async () => {
+    asked++
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    ana.identity.acta = { members: [...ana.identity.acta.members, { pub: 'PK-Agent', encPub: 'ENC-Agent', label: 'cli' }] }
+  }
+  const dm = () => ana.friends.receive(null, { type: 'DM', text: 'hola' }, { sealed: true, fromPubkey: 'PK-Agent', senderEncPub: 'ENC-Agent' })
+  assert.deepEqual((await Promise.all([dm(), dm()])).map((r) => r?.who.own?.label), ['cli', 'cli'])
+  await ana.friends.receive(null, { type: 'DM', text: 'x' }, { sealed: true, fromPubkey: 'PK-Nadie', senderEncPub: 'ENC-Nadie' }).catch(() => null)
+  assert.equal(asked, 1)
+})
+
 test('de mi aparato pero sellado con otra llave que la del acta, no se mira', async () => {
   const ana = anaWithActa(network())
   assert.equal(await ana.friends.receive(null, { type: 'DM', text: 'x' }, { sealed: true, fromPubkey: 'PK-PC', senderEncPub: 'ENC-OTRA' }), null)

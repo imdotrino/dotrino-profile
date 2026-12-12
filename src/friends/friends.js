@@ -193,6 +193,23 @@ export function createFriends ({ identity, client, nickname, version = null, boo
         !sameKey(m.pub, identity.me?.publickey) && !masters.some((v) => sameKey(v, m.pub)))
       .map((m) => ({ pub: m.pub, label: m.label || null, encPub: /** @type {string} */ (m.encPub) }))
   }
+  // EL ACTA SE QUEDA ATRÁS (2026-12-11): un aparato emparejado después no está en la copia de este
+  // navegador, y todo lo suyo se tiraba como de un extraño (el agente de WhatsApp: no llegó ni un
+  // mensaje). La identidad la pone al día al pedir la lista a la bóveda. Como mucho una vez por
+  // minuto, que también la provoca el mensaje de un extraño; quien llega mientras, espera a esa.
+  /** @type {Promise<void> | null} */
+  let catchingUp = null
+  let caughtUpAt = 0
+  const refreshOwnActa = () => {
+    if (catchingUp) return catchingUp
+    if (!identity.listVaultDevices || Date.now() - caughtUpAt < 60_000) return Promise.resolve()
+    catchingUp = identity.listVaultDevices()
+      .then(() => { ownAt = 0; ownActa = null }, (/** @type {unknown} */ thrown) => {
+        console.warn("[friends] could not bring the account's record up to date:", /** @type {Thrown | undefined} */ (thrown)?.message || thrown)
+      })
+      .then(() => { caughtUpAt = Date.now(); catchingUp = null })
+    return catchingUp
+  }
   const ownDevices = async () => ownMembers(await loadOwnActa())
   /** @param {string} pub */
   const ownDevice = async (pub) => {
@@ -229,7 +246,8 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       return { pubkey: contact.publickey, contact, encPub: senderEncPub, device: claimed }
     }
     if (!contact) {
-      const own = await ownDevice(claimed)
+      let own = await ownDevice(claimed)
+      if (!own) { await refreshOwnActa(); own = await ownDevice(claimed) }
       if (own) {
         if (!sameKey(own.encPub, senderEncPub)) {
           console.warn("[friends] message from one of my devices sealed with a key that is not its key in the record: dropped")
