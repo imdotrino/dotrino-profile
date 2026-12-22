@@ -218,6 +218,16 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     return find(await loadOwnActa()) || find(await loadOwnActa(true))
   }
   /**
+   * A QUÉ APP VA: a la misma que escribe (de messenger a messenger). Sin decirla, el proxio lo
+   * entrega y lo encola, pero NO TIMBRA a ninguna app con nombre: desde el 2026-12-11 un mensaje de
+   * la web no hacía sonar el teléfono.
+   */
+  const toApp = () => {
+    const { app } = /** @type {{ app?: string | null }} */ (/** @type {unknown} */ (client))
+    return app ? { app } : {}
+  }
+
+  /**
    * Por pubkey siempre: así el proxio dice quién manda (`fromPubkey`) y, si el aparato está
    * apagado, espera en la cola.
    * @param {string} pub @param {unknown} payload @param {{ quiet?: boolean }} [opts]
@@ -225,7 +235,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   const sendOwn = async (pub, payload, { quiet = false } = {}) => {
     const m = await ownDevice(pub)
     if (!m) throw Object.assign(new Error('friends: not a device of this account'), { code: 'not-own-device' })
-    await client.sendSealed(m.pub, payload, { peerEncPub: m.encPub, quiet })
+    await client.sendSealed(m.pub, payload, { peerEncPub: m.encPub, quiet, ...toApp() })
   }
 
   /**
@@ -341,9 +351,11 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   // ---------- escribirle a un amigo ----------
 
   /**
-   * Sella `payload` a un amigo: a TODOS los aparatos de su cuenta, cada uno por su camino más
-   * directo — por token si está en línea en esta sesión (el único camino que sube a WebRTC),
-   * por pubkey si no (la cola offline de 24 h). Falla solo si no llegó a ninguno; el mismo
+   * Sella `payload` a un amigo: a TODOS los aparatos de su cuenta. LO QUE SE AVISA VA POR SU LLAVE
+   * (dueño, 2026-12-22: «las notificaciones se las come»): el proxio lo entrega si está conectado,
+   * lo guarda 24 h si no y timbra siempre, y el pilar usa el canal directo si hay uno abierto. Por
+   * token, un teléfono dormido con el socket ya muerto se tragaba el mensaje sin timbre ni cola. Lo
+   * que no avisa (`quiet`) sigue por token si está en línea en esta sesión. Falla solo si no llegó a ninguno; el mismo
    * mensaje dos veces lo descarta el otro lado por su id. `quiet`: sin timbrar su teléfono.
    * `queue`: por pubkey aunque esté en línea — la cola del proxio, que lo guarda 24 h y se lo
    * entrega al reconectar. Es el reintento de lo que salió en vivo y nadie confirmó.
@@ -362,12 +374,12 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     /** @type {unknown} */
     let last = null
     for (const r of recipients) {
-      const token = queue ? null : (deviceTokens.get(r.pubkey) || (recipients.length === 1 ? online.get(c.publickey) : null))
+      const token = (queue || !quiet) ? null : (deviceTokens.get(r.pubkey) || (recipients.length === 1 ? online.get(c.publickey) : null))
       try {
         if (token) {
           if (!greeted.has(token)) { try { client.helloTo(token) } catch (_) {} greeted.add(token) }
-          await client.sendSealedTo(token, payload, { peerPubkey: r.pubkey, peerEncPub: r.encPub })
-        } else await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub, quiet })
+          await client.sendSealedTo(token, payload, { peerPubkey: r.pubkey, peerEncPub: r.encPub, ...toApp() })
+        } else await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub, quiet, ...toApp() })
         sent++
       } catch (e) { last = e }
     }
@@ -442,14 +454,14 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       /** @type {unknown} */
       let last = null
       for (const r of book.recipientsOf(account)) {
-        try { await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub }); sent++ } catch (e) { last = e }
+        try { await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub, ...toApp() }); sent++ } catch (e) { last = e }
       }
       if (!sent) throw last || Object.assign(new Error('friends: no device of this account is known'), { code: 'no-devices' })
       inbox.upsert({ pubkey: account, dir: 'out', nickname: sanitizeNickname(alias), token: null, ts: Date.now() })
       return
     }
-    if (token) await client.sendSealedTo(token, payload, { peerPubkey: pubkey })
-    else await client.sendSealed(pubkey, payload)
+    if (token) await client.sendSealedTo(token, payload, { peerPubkey: pubkey, ...toApp() })
+    else await client.sendSealed(pubkey, payload, toApp())
     inbox.upsert({ pubkey, dir: 'out', nickname: sanitizeNickname(alias), token: token || null, ts: Date.now() })
   }
 

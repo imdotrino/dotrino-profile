@@ -43,6 +43,7 @@ function network () {
       async sendSealed (pk, payload) { me.sent.push(payload.type); me.via.push('pubkey'); const to = people.get(pk); if (!to) throw Object.assign(new Error('x'), { code: 'no-encpub' }); deliver(me, to, payload, false) },
       async sendSealedTo (tok, payload) { me.sent.push(payload.type); me.via.push('token'); const to = byToken(tok); if (!to) throw new Error('gone'); deliver(me, to, payload, true) },
     }
+    me.client = client
     me.identity = fakeIdentity()
     me.requests = []
     me.friends = createFriends({
@@ -163,7 +164,7 @@ test('la bandeja caduca a las 24 h', () => {
   assert.equal(inbox.incoming.length, 0)
 })
 
-test('queue: aunque esté en línea, sale por pubkey (la cola del proxio), no por su token', async () => {
+test('lo que se avisa sale por pubkey aunque esté en línea (timbra y se encola); lo callado, por su token', async () => {
   const net = network()
   const ana = net.join('Ana'); const beto = net.join('Beto')
   await ana.friends.request({ pubkey: 'PK-Beto' })
@@ -172,9 +173,25 @@ test('queue: aunque esté en línea, sale por pubkey (la cola del proxio), no po
   await settle()
   ana.friends.markOnline('PK-Beto', 'TOK-Beto')
   ana.via.length = 0
-  await ana.friends.send('PK-Beto', { type: 'DM', text: 'en vivo' })
-  await ana.friends.send('PK-Beto', { type: 'DM', text: 'a la cola' }, { queue: true })
-  assert.deepEqual(ana.via, ['token', 'pubkey'])
+  await ana.friends.send('PK-Beto', { type: 'DM', text: 'hola' })
+  await ana.friends.send('PK-Beto', { type: 'DM_ACK', id: 'x' }, { quiet: true })
+  await ana.friends.send('PK-Beto', { type: 'DM', text: 'a la cola' }, { quiet: true, queue: true })
+  assert.deepEqual(ana.via, ['pubkey', 'token', 'pubkey'])
+})
+
+test('cada mensaje dice a qué app va: sin eso el proxio no timbra (2026-12-22)', async () => {
+  const net = network()
+  const ana = net.join('Ana'); const beto = net.join('Beto')
+  await ana.friends.request({ pubkey: 'PK-Beto' })
+  await settle()
+  await beto.friends.accept('PK-Ana')
+  await settle()
+  ana.client.app = 'messenger'
+  const opts = []
+  const { sendSealed } = ana.client
+  ana.client.sendSealed = (pk, payload, o) => { opts.push(o); return sendSealed(pk, payload) }
+  await ana.friends.send('PK-Beto', { type: 'DM', text: 'hola' })
+  assert.deepEqual(opts, [{ peerEncPub: 'ENC-Beto', quiet: false, app: 'messenger' }])
 })
 
 // ---------- mis otros aparatos (0.22.0) ----------
