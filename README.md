@@ -147,6 +147,22 @@ await friends.ownDevices()   // [{ pub, label, encPub }]: sin este aparato ni lo
 Necesita `identity.profileActa()` (`@dotrino/identity`). El acta se guarda un minuto; un aparato que
 no conoce la hace traer otra vez (como mucho cada 10 s).
 
+### La marca del timbre
+
+`createFriends` pone en su cliente `ringMark: friendsRingMark`, si no tenía ya uno: qué merece cada
+mensaje que va al messenger (`app: 'messenger'`). Un `DM` y una solicitud timbran con su marca sellada;
+lo demás (acuses, copias, leídos, aceptar) va callado. Con otra `app` no decide nada. Quien mande al
+messenger sin la libreta pone el mismo `friendsRingMark` en su cliente.
+
+```js
+const r = await friends.readRing(payload.sealed)   // sin red; lo que trae el timbre
+// { kind: 'message', from, chat, message, name } · { kind: 'request' } · { kind: 'seen', message }
+// { kind: 'silent' }: no se enseña · { kind: 'unmarked', why }: no se sabe, el aviso genérico
+```
+
+El nombre sale de la libreta o del acta, nunca de la marca. Necesita un `@dotrino/proxy-client` con
+`ringMark` y `openRing`; con uno anterior los mensajes salen igual, sin marca, y `readRing` da `unmarked`.
+
 ## Tema (CSS custom properties)
 
 Todas con fallback a las vars del messenger (`--bg-1`, `--accent`, …) y luego a

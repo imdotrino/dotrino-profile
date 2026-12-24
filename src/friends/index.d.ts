@@ -1,13 +1,17 @@
 import type {
-  Friends, FriendsOptions, FriendBook, RequestInbox, KeyValueStorage, FriendsIdentity, ProfileCard
+  Friends, FriendsOptions, FriendBook, RequestInbox, KeyValueStorage, FriendsIdentity, ProfileCard, OwnDevice, Peer, RingMarkFn, RingReading
 } from './types.js'
 
 export type {
   ProfileCardKey, ProfileCard, Peer, AdoptResult, FriendsIdentity, FriendsClient, FriendPayload, MessageMeta,
   FriendRequest, Who, Recipient, FriendBook, KeyValueStorage, RequestInbox, RedeemResult, FriendsHooks,
-  FriendsOptions, Friends, OwnDevice
+  FriendsOptions, Friends, OwnDevice, RingMarkFn, RingReading
 } from './types.js'
 
+/** What each message of the friends and the messenger deserves in the ring; `null` for other apps. `createFriends` sets it on its client. */
+export const friendsRingMark: RingMarkFn
+/** Whether a mark is to be believed, once known who sealed it. */
+export function judgeRing (mark: { k: string; c: string; m: string; t: number }, who: { own: OwnDevice | null; peer: Peer | null }, now?: number): RingReading
 export function createFriends (o: FriendsOptions): Friends
 export function createFriendBook (o: { identity: FriendsIdentity; pinned?: { publickey: string; nickname: string }[] }): FriendBook
 export function createRequestInbox (o: { key: string | (() => string); storage?: KeyValueStorage; ttlMs?: number; now?: () => number }): RequestInbox

@@ -3,5 +3,6 @@
 // aparatos). Como la tarjeta, no abre conexiones propias: la app le pasa `identity` y `client`
 // (`@dotrino/proxy-client`). Las pantallas van en `@dotrino/profile/friends-ui`.
 export { createFriends, normalizeCode, codeFromText, CODE_RE, REQUEST, ACCEPT } from './friends.js'
+export { friendsRingMark, judgeRing } from './ring.js'
 export { createFriendBook, sameKey, sanitizeNickname } from './book.js'
 export { createRequestInbox, memoryStorage, REQUEST_TTL_MS } from './inbox.js'

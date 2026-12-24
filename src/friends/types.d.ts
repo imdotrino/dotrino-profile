@@ -53,6 +53,22 @@ export interface FriendsIdentity {
 /** Otro aparato de MI cuenta (un miembro del acta con llave de cifrado que no es un servicio). */
 export interface OwnDevice { pub: string; label: string | null; encPub: string }
 
+/** Qué marca del timbre merece un mensaje (`ringMark` de `@dotrino/proxy-client`). `null`: timbra sin marca. */
+export type RingMarkFn = (payload: any, ctx?: { app: string | null }) => { k: 'msg' | 'req' | 'none' | 'seen'; c?: string; m?: string } | null
+
+/** Lo que dice un timbre, ya comprobado quién lo mandó (`readRing`). */
+export type RingReading =
+  /** Sin marca, o no es de fiar: solo se sabe que hay algo esperando. */
+  | { kind: 'unmarked'; why: string }
+  /** No se enseña nada. */
+  | { kind: 'silent' }
+  /** Ya se leyó en otro aparato mío: su aviso se quita. */
+  | { kind: 'seen'; message: string }
+  /** Alguien que no es contacto pide serlo; no se dice quién. */
+  | { kind: 'request' }
+  /** `from`: el contacto, o mi aparato. `chat`: por quién habla ese aparato mío. `name`: como lo tengo guardado. */
+  | { kind: 'message'; from: string; chat: string | null; message: string; name: string }
+
 /** El cliente del transporte: `WebSocketProxyClient` de `@dotrino/proxy-client`, ya con `requireSealed`. */
 export type FriendsClient = WebSocketProxyClient
 
@@ -152,6 +168,8 @@ export interface Friends {
   receive (fromToken: string | null, payload: unknown, meta?: MessageMeta): Promise<{ who: Who; handled: boolean } | null>
   send (pubkey: string, payload: unknown, opts?: { quiet?: boolean, queue?: boolean }): Promise<void>
   routeOf (pubkey: string): Promise<string>
+  /** Qué dice el `sealed` de un timbre, sin red. */
+  readRing (sealed: string): Promise<RingReading>
   /** Mis otros aparatos, según el acta (0.22.0). */
   ownDevices (): Promise<OwnDevice[]>
   /** El aparato de mi cuenta con esa llave, o null; trae el acta si no lo conoce. */

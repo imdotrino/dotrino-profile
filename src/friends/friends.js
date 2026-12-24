@@ -12,6 +12,7 @@
 // FIRMADA (`encPubOf`). El token no dice nada y el saludo del transporte no autentica.
 import { createFriendBook, sameKey, sanitizeNickname } from './book.js'
 import { createRequestInbox } from './inbox.js'
+import { REQUEST, friendsRingMark, judgeRing } from './ring.js'
 
 /**
  * @typedef {import('./types.js').Peer} Peer
@@ -29,7 +30,7 @@ const ROUTE_ORDER = ['socket', 'direct', 'bluetooth', 'turn', 'webrtc', 'proxy',
 /** @param {string} r */
 const rank = (r) => { const i = ROUTE_ORDER.indexOf(r); return i < 0 ? ROUTE_ORDER.length : i }
 
-export const REQUEST = 'CONTACT_REQUEST'
+export { REQUEST }
 export const ACCEPT = 'CONTACT_ACCEPT'
 
 /** El alfabeto de los códigos del proxio, sin lo que se confunde al leer o al dictar. */
@@ -77,6 +78,10 @@ export const codeFromText = (text) => {
 export function createFriends ({ identity, client, nickname, version = null, book: givenBook = null, inbox: givenInbox = null, inboxKey = 'dotrino-friends:requests', hooks = {}, pinned = [] }) {
   const book = givenBook || createFriendBook({ identity, pinned })
   const inbox = givenInbox || createRequestInbox({ key: inboxKey })
+  // LA MARCA DEL TIMBRE va en el cliente y no en cada `send`: así vale también para lo que la app manda
+  // por su cuenta y para lo que el pilar reenvía. Si la app puso la suya, manda la suya.
+  const marked = /** @type {{ ringMark?: import('./types.js').RingMarkFn | null, openRing?: (sealed: string) => Promise<{ mark: { k: string, c: string, m: string, t: number }, from: string }> }} */ (/** @type {unknown} */ (client))
+  if (!marked.ringMark) marked.ringMark = friendsRingMark
 
   // Presencia de ESTA sesión: qué token tiene cada amigo ahora, y qué token tiene cada aparato.
   /** @type {Map<string, string>} */
@@ -239,6 +244,26 @@ export function createFriends ({ identity, client, nickname, version = null, boo
   }
 
   /**
+   * QUÉ DICE EL `sealed` DE UN TIMBRE, sin red: se abre con la identidad y se mira quién lo selló en el
+   * acta y en la libreta. Lo que no se abre o no es de fiar es `unmarked`: se trata como un timbre sin
+   * marca. Si un mensaje ya se leyó o ya se avisó lo sabe la app, que tiene el hilo (`message`).
+   * @param {string} sealed
+   * @returns {Promise<import('./types.js').RingReading>}
+   */
+  const readRing = async (sealed) => {
+    let opened
+    try {
+      if (!marked.openRing) throw Object.assign(new Error('friends: this proxy-client cannot open a ring'), { code: 'no-ring-support' })
+      opened = await marked.openRing(sealed)
+    } catch (e) { return { kind: 'unmarked', why: /** @type {Thrown} */ (e)?.code || 'not-opened' } }
+    const { mark, from } = opened
+    const own = (await ownDevices()).find((d) => sameKey(d.encPub, from)) || null
+    if (!own && !book.peers.length) await book.refresh()
+    const theirs = own ? [] : book.peers.filter((p) => knownEncPubs(p).some((k) => sameKey(k, from)))
+    return judgeRing(mark, { own, peer: theirs.find((p) => p.isContact) || theirs[0] || null })
+  }
+
+  /**
    * QUIÉN MANDÓ ESTO, de verdad. Su identidad la dice el proxio (`fromPubkey`, por pubkey) o el
    * saludo (por token); vale solo si la llave que selló el sobre es de esa identidad.
    * @param {string | null} fromToken
@@ -378,7 +403,9 @@ export function createFriends ({ identity, client, nickname, version = null, boo
       try {
         if (token) {
           if (!greeted.has(token)) { try { client.helloTo(token) } catch (_) {} greeted.add(token) }
-          await client.sendSealedTo(token, payload, { peerPubkey: r.pubkey, peerEncPub: r.encPub, ...toApp() })
+          // `quiet` también aquí: si el token está muerto, el pilar lo reenvía por la cola.
+          const opts = { peerPubkey: r.pubkey, peerEncPub: r.encPub, quiet, ...toApp() }
+          await client.sendSealedTo(token, payload, opts)
         } else await client.sendSealed(r.pubkey, payload, { peerEncPub: r.encPub, quiet, ...toApp() })
         sent++
       } catch (e) { last = e }
@@ -429,8 +456,12 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     try { await hooks.onFriend?.(existing?.publickey || pubkey, { token, device }) } catch (_) {}
   }
 
-  /** @param {string} pubkey */
-  const replyAccept = async (pubkey) => send(pubkey, { type: ACCEPT, ...(await me()) })
+  /**
+   * No se avisa (`quiet`), y va por su llave (`queue`): por un token muerto a medias se perdería, y con
+   * él la amistad.
+   * @param {string} pubkey
+   */
+  const replyAccept = async (pubkey) => send(pubkey, { type: ACCEPT, ...(await me()) }, { quiet: true, queue: true })
 
   /**
    * Pide ser amigos. Le llega a su BANDEJA; nadie es amigo de nadie hasta que acepte. `token` +
@@ -572,7 +603,7 @@ export function createFriends ({ identity, client, nickname, version = null, boo
     request, requestByCode, accept, dismiss,
     get incoming () { return inbox.incoming }, get outgoing () { return inbox.outgoing },
     // llegar y escribir
-    receive, send, routeOf, authenticate, ownDevices, ownDevice, sendOwn, noteProfile, upgradeToAccount, accountOf, me,
+    receive, send, routeOf, readRing, authenticate, ownDevices, ownDevice, sendOwn, noteProfile, upgradeToAccount, accountOf, me,
     // presencia
     markOnline, markOffline,
     /** @param {string} pubkey */
