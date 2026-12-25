@@ -11,7 +11,8 @@
 // Atributos: `lang`, `tab` ('add' | 'mine'), `code` (un código que llegó con `#add=`),
 // `link-base` (la página a la que lleva el QR; por defecto, esta).
 import '@dotrino/qr'
-import { TEXTS, langOf, escapeHtml } from './i18n.js'
+import { TEXTS } from './i18n.js'
+import { langOf, escapeHtml } from '../shared.js'
 import { CODE_RE, normalizeCode, codeFromText } from './friends.js'
 
 /**

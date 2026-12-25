@@ -28,9 +28,10 @@ export interface CloudReputation {
   samples?: unknown[]
 }
 
+/** Un eje que no has puesto, o que no se pudo leer, no va: no es lo mismo que un 0. */
 export interface MyRating {
-  confianza: number
-  afinidad: number
+  confianza?: number
+  afinidad?: number
   notes: string
 }
 
@@ -69,7 +70,11 @@ export interface ProfileProvider {
   getCloudReputation?(pubkey: string): Promise<CloudReputation | null>
   /** Un indicador derivado; `{ elo, games }` también vale (forma antigua). */
   getDerived?(pubkey: string, name: string, scope?: string): Promise<(DerivedValue & { elo?: number; games?: number }) | null>
-  rate?(pubkey: string, indicators: Record<string, number>, notes: string): Promise<unknown>
+  /**
+   * `indicators`: los ejes que se conocen (`confianza`, `afinidad`). `changed`: los que la persona
+   * tocó, y `notes` si tocó la nota; es lo único que hay que publicar. La nota es privada.
+   */
+  rate?(pubkey: string, indicators: Record<string, number>, notes: string, opts?: { changed?: string[] }): Promise<unknown>
   getBlocked?(pubkey: string): Promise<boolean>
   setBlocked?(pubkey: string, blocked: boolean): Promise<unknown>
   myPubkey?(): string | null
@@ -93,7 +98,11 @@ export interface SignedRatingLike { rating?: number; notes?: string; ratedBy?: s
 export interface VaultIdentityLike {
   me?: { publickey?: string; nickname?: string } | null
   getRatingsForSubject?(pubkey: string): Promise<{ mine?: SignedRatingLike | null; endorsements?: SignedRatingLike[] } | null>
-  getPeer?(pubkey: string): Promise<{ blocked?: boolean } | null>
+  setRating?(pubkey: string, rating: number, notes?: string): Promise<unknown>
+  /** La ficha: de ella sale la nota privada (`notes`). */
+  getPeer?(pubkey: string): Promise<{ blocked?: boolean; notes?: string } | null>
+  /** Guarda la nota privada sin calificar; `''` la borra (`@dotrino/identity` ≥ 0.146.5). */
+  setPeerNotes?(pubkey: string, notes: string): Promise<unknown>
   setBlocked?(pubkey: string, blocked: boolean): Promise<unknown>
   setMyNickname?(name: string): Promise<unknown>
   getMe?(): Promise<MyProfile | null>
@@ -113,5 +122,5 @@ export interface ReputationLike {
   reputationOf?(pubkey: string): Promise<CloudReputation | null>
   eloOf?(pubkey: string, scope?: string): Promise<{ elo: number; games: number } | null>
   client?: { getDerived?(pubkey: string, name: string, scope?: string): Promise<DerivedValue | null> }
-  rate?(pubkey: string, indicators: Record<string, number>, opts: { notes?: string }): Promise<unknown>
+  rate?(pubkey: string, indicators: Record<string, number>): Promise<unknown>
 }

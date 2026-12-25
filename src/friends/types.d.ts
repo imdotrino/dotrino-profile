@@ -26,6 +26,8 @@ export interface Peer {
   lastSeen?: number
   lastToken?: string
   contactNotes?: string
+  /** La nota privada de la tarjeta. */
+  notes?: string
   blocked?: boolean
   card?: ProfileCard | null
   myRating?: { rating?: number; notes?: string } | null
@@ -41,6 +43,8 @@ export interface FriendsIdentity {
   updateContact (publickey: string, patch: Partial<Record<'nickname' | 'lastToken' | 'encryptionPubkey' | 'contactNotes', string>>): Promise<unknown>
   removeContact (publickey: string): Promise<unknown>
   setRating (publickey: string, rating: number, notes?: string): Promise<unknown>
+  /** `@dotrino/identity` ≥ 0.146.5: la nota sin calificar. */
+  setPeerNotes? (publickey: string, notes: string): Promise<unknown>
   adoptPeerCard (card: ProfileCard): Promise<AdoptResult>
   profileCard? (): Promise<ProfileCard | null>
   /** El acta de la cuenta: de ella salen MIS OTROS APARATOS (0.22.0). */

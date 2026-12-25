@@ -4,6 +4,7 @@
 // sabe leerla bien: quién es una persona (su tarjeta de perfil), a qué aparatos se le
 // escribe, y quién escribió de verdad.
 import { samePubkey } from '@dotrino/proxy-client'
+import { savePeerNote } from '../shared.js'
 
 /**
  * @typedef {import('./types.js').Peer} Peer
@@ -189,8 +190,15 @@ export function createFriendBook ({ identity, pinned = [] }) {
       lastToken: old?.lastToken || undefined,
       notes: old?.contactNotes
     })
-    const r = old?.myRating
-    if (typeof r?.rating === 'number' && !peer(account)?.myRating) await identity.setRating(account, r.rating, r.notes || '')
+    // La nota está en la ficha (`notes`): la calificación ya no la lleva. La que la cuenta ya
+    // tuviera no se pisa.
+    const mine = peer(account)
+    const note = mine?.notes ? '' : old?.notes || ''
+    const stored = note ? await savePeerNote(identity, account, note) : false
+    const rating = old?.myRating?.rating
+    if (!mine?.myRating && (typeof rating === 'number' || (note && !stored))) {
+      await identity.setRating(account, rating ?? 0, stored ? undefined : note)
+    }
     await identity.removeContact(from)
     await refresh()
   }

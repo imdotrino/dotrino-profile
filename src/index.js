@@ -13,7 +13,7 @@
  *
  * Filosofía Dotrino: NO carga JS de terceros ni cookies. 100% autohosteado
  * (Shadow DOM). Los DATOS no se acoplan: la app inyecta un `provider` (adapter)
- * — usá `createVaultProfileProvider({ identity, reputation })` para cablearlo en
+ * — usa `createVaultProfileProvider({ identity, reputation })` para cablearlo en
  * una línea a los paquetes estándar del ecosistema.
  *
  * TEMA: todo el color sale de CSS custom properties `--ccp-*` seteables en el
@@ -64,6 +64,7 @@
 import { avatarDataUri } from '@dotrino/identity/capabilities'
 // La huella legible de una llave (`AB12-CD34`). Módulo aparte y sin dependencias.
 import { keyLabel } from '@dotrino/identity/keyid'
+import { langOf, escapeHtml, savePeerNote } from './shared.js'
 
 /**
  * @typedef {import('./types.js').ProfileProvider} ProfileProvider
@@ -74,6 +75,7 @@ import { keyLabel } from '@dotrino/identity/keyid'
  * @typedef {import('./types.js').StdKey} StdKey
  * @typedef {import('./types.js').VaultIdentityLike} VaultIdentityLike
  * @typedef {import('./types.js').ReputationLike} ReputationLike
+ * @typedef {import('./types.js').SignedRatingLike} SignedRatingLike
  * @typedef {{ name: string, scope?: string, value: number | null | undefined, count?: number | null }} Indicator
  */
 
@@ -83,10 +85,10 @@ const I18N = {
     headingView: 'Perfil',
     contact: 'Contacto',
     knownSince: 'Conocido desde',
-    confianza: 'Confianza',
-    confianzaHint: '(¿qué tan confiable/íntegro es?)',
-    afinidad: 'Afinidad',
-    afinidadHint: '(me interesa / sigo / conozco)',
+    trust: 'Confianza',
+    trustHint: '(¿qué tan confiable/íntegro es?)',
+    affinity: 'Afinidad',
+    affinityHint: '(me interesa / sigo / conozco)',
     of5: '/ 5',
     remove: 'Quitar',
     notes: 'Notas privadas (solo para ti)',
@@ -103,7 +105,7 @@ const I18N = {
     weak1: 'reseña(s),',
     weak2: 'ninguna de tu red',
     weak3: '— señal débil.',
-    privacy: '⌬ Tu rating se firma con tu clave privada, se comparte con peers de confianza y se publica en el registro de reputación.',
+    privacy: '⌬ Tu calificación lleva tu firma: la verán tus contactos de confianza y contará en la reputación pública de esta persona.',
     cancel: 'Cancelar',
     save: 'Guardar calificación',
     saving: 'Guardando…',
@@ -136,11 +138,11 @@ const I18N = {
     openMyProfile: 'Abrir mi perfil', viewOnlyHint: 'Para editar tu perfil, ábrelo en tu página.',
     photo: 'Foto', photoHint: '250×250, se recorta al centro', addPhoto: '+ Agregar foto', changePhoto: 'Cambiar foto',
     personal: 'Datos personales', personalHint: 'nombre real y contacto',
-    fNombres: 'Nombres', fNombresPh: 'Tus nombres',
-    fApellidos: 'Apellidos', fApellidosPh: 'Tus apellidos',
-    fEmail: 'Correo electrónico', fEmailPh: 'tucorreo@ejemplo.com',
-    fTelefono: 'Teléfono', fTelefonoPh: '+593 …',
-    fDireccion: 'Dirección', fDireccionPh: 'Calle, ciudad, país',
+    firstName: 'Nombres', firstNamePh: 'Tus nombres',
+    lastName: 'Apellidos', lastNamePh: 'Tus apellidos',
+    email: 'Correo electrónico', emailPh: 'tucorreo@ejemplo.com',
+    phone: 'Teléfono', phonePh: '+593 …',
+    address: 'Dirección', addressPh: 'Calle, ciudad, país',
     social: 'Redes sociales', socialHint: 'cada una con mostrar/ocultar',
     otherLinks: 'Otros enlaces', otherLinksHint: 'sitios o enlaces sueltos',
     addLink: '+ Agregar enlace', linkPh: 'usuario o URL',
@@ -155,10 +157,10 @@ const I18N = {
     headingView: 'Profile',
     contact: 'Contact',
     knownSince: 'Known since',
-    confianza: 'Trust',
-    confianzaHint: '(how trustworthy/honest are they?)',
-    afinidad: 'Affinity',
-    afinidadHint: '(I follow / know / care)',
+    trust: 'Trust',
+    trustHint: '(how trustworthy/honest are they?)',
+    affinity: 'Affinity',
+    affinityHint: '(I follow / know / care)',
     of5: '/ 5',
     remove: 'Remove',
     notes: 'Private notes (for you only)',
@@ -175,7 +177,7 @@ const I18N = {
     weak1: 'review(s),',
     weak2: 'none from your network',
     weak3: '— weak signal.',
-    privacy: '⌬ Your rating is signed with your private key, shared with trusted peers and published to the reputation registry.',
+    privacy: '⌬ Your rating carries your signature: your trusted contacts will see it, and it will count toward this person\'s public reputation.',
     cancel: 'Cancel',
     save: 'Save rating',
     saving: 'Saving…',
@@ -208,11 +210,11 @@ const I18N = {
     openMyProfile: 'Open my profile', viewOnlyHint: 'To edit your profile, open your page.',
     photo: 'Photo', photoHint: '250×250, center-cropped', addPhoto: '+ Add photo', changePhoto: 'Change photo',
     personal: 'Personal info', personalHint: 'real name and contact',
-    fNombres: 'First name', fNombresPh: 'Your first name',
-    fApellidos: 'Last name', fApellidosPh: 'Your last name',
-    fEmail: 'Email', fEmailPh: 'you@example.com',
-    fTelefono: 'Phone', fTelefonoPh: '+1 …',
-    fDireccion: 'Address', fDireccionPh: 'Street, city, country',
+    firstName: 'First name', firstNamePh: 'Your first name',
+    lastName: 'Last name', lastNamePh: 'Your last name',
+    email: 'Email', emailPh: 'you@example.com',
+    phone: 'Phone', phonePh: '+1 …',
+    address: 'Address', addressPh: 'Street, city, country',
     social: 'Social networks', socialHint: 'each with show/hide',
     otherLinks: 'Other links', otherLinksHint: 'sites or loose links',
     addLink: '+ Add link', linkPh: 'handle or URL',
@@ -227,15 +229,27 @@ const I18N = {
 // Paleta determinista para el avatar (independiente del tema).
 /** @typedef {typeof I18N.es} Texts */
 
-/** @type {Record<string, string>} */
-const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-
 /**
  * La clave de visibilidad de un campo fijo: `nombres` → `nombresVisible`.
  * @param {StdKey} k
  * @returns {`${StdKey}Visible`}
  */
 const visibleKey = (k) => /** @type {`${StdKey}Visible`} */ (k + 'Visible')
+
+/**
+ * Los dos ejes de la calificación, con el nombre que llevan FUERA de aquí: en las atestaciones
+ * firmadas de `@dotrino/reputation`, en el provider (`MyRating`) y en el detalle de
+ * `cc-profile-rate`. Es contrato publicado y por eso sigue en español; dentro son `trust` y
+ * `affinity`.
+ * @type {{ trust: 'confianza', affinity: 'afinidad' }}
+ */
+const AXIS = { trust: 'confianza', affinity: 'afinidad' }
+
+/**
+ * El `?return=` de los enlaces a páginas del ecosistema: a qué página volver. Solo origen y ruta:
+ * el #fragment y la query pueden llevar la sala o la invitación abierta, y esto llega al servidor.
+ */
+const returnQuery = () => typeof location === 'undefined' ? '' : '?return=' + encodeURIComponent(location.origin + location.pathname)
 
 const AVATAR_PALETTE = [
   '#9c7a8c', '#c89738', '#5a8a3a', '#a37a45',
@@ -431,7 +445,7 @@ const STYLE = `
   .star-btn[disabled] { cursor: default; }
   .star-btn:not([disabled]):hover { transform: scale(1.1); }
   .star-btn.filled { color: var(--_gold); text-shadow: 0 1px 2px rgba(212, 167, 44, 0.35); }
-  .star-btn.afin.filled { color: var(--_affinity); text-shadow: none; }
+  .star-btn.affinity.filled { color: var(--_affinity); text-shadow: none; }
 
   .rating-meta { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--_text); margin-top: 4px; }
   .rating-num { font-weight: 600; }
@@ -463,7 +477,7 @@ const STYLE = `
   .summary:last-child { margin-bottom: 0; }
   .stars { font-size: 16px; letter-spacing: 1px; }
   .stars.derived { color: var(--_derived); }
-  .stars.afin { color: var(--_affinity); }
+  .stars.affinity { color: var(--_affinity); }
   .num { font-family: var(--_font-headline); font-weight: 600; font-size: 14px; color: var(--_text); }
   .count { font-size: 12px; color: var(--_muted); }
   .ind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--_muted); min-width: 64px; }
@@ -494,7 +508,8 @@ const STYLE = `
 // Redes sociales con FILA FIJA en el editor (mode="self"). Se respaldan en `me.links` por
 // `type` (reusa el modelo tipado del vault). `c` = color de marca, `g` = glifo del ícono.
 // Los enlaces sin tipo de red conocido caen en "Otros enlaces" (type 'other'/'web' libre).
-/** @type {Array<{ id: string, label: string, c: string, g: string, ph?: string }>} */
+/** @typedef {{ id: string, label: string, c: string, g: string, ph?: string }} LinkType */
+/** @type {LinkType[]} */
 const SOCIAL_NETWORKS = [
   { id: 'x', label: 'X', c: '#000000', g: 'X', ph: '@usuario o URL' },
   { id: 'instagram', label: 'Instagram', c: '#e1306c', g: 'Ig', ph: '@usuario o URL' },
@@ -508,6 +523,13 @@ const SOCIAL_NETWORKS = [
   { id: 'mastodon', label: 'Mastodon', c: '#6364ff', g: 'm', ph: '@usuario@instancia' },
   { id: 'web', label: 'Sitio web', c: '#6b7280', g: '🌐', ph: 'https://…' }
 ]
+/**
+ * El tipo de un enlace; uno sin tipo o con uno que no está en la lista es el último, «Otro enlace».
+ * @param {LinkType[]} types  los de `_linkTypes()`
+ * @param {string | undefined} id
+ */
+const linkTypeOf = (types, id) => types.find((x) => x.id === id) || types[types.length - 1]
+
 // Campos personales estándar (fijos). `sens` = sensible (oculto por defecto al compartir).
 //
 // `ac` es el token de `autocomplete` del estándar HTML, y no es decoración: sin él lo
@@ -517,12 +539,15 @@ const SOCIAL_NETWORKS = [
 // palabra «nombre», chocaba con «Nombres» y el gestor de contraseñas dejaba a Nombres sin
 // marcador (dueño, 2026-09-11: «ya asoma en Nombres pero no en Dirección»). El token va en
 // inglés y no depende del idioma, que es justo lo que hace falta para emparejar.
-/** @type {Array<{ k: StdKey, max: number, ac: string, type?: string, sens?: boolean }>} */
+//
+// `k` es el nombre con el que el dato está GUARDADO en `@dotrino/identity` (contrato, por eso
+// sigue en español); `text` es la clave de su etiqueta en `I18N` (`…Ph`, su ejemplo).
+/** @type {Array<{ k: StdKey, text: 'firstName' | 'lastName' | 'email' | 'phone' | 'address', max: number, ac: string, type?: string, sens?: boolean }>} */
 const STD_FIELDS = [
-  { k: 'nombres', max: 60, ac: 'given-name' }, { k: 'apellidos', max: 60, ac: 'family-name' },
-  { k: 'email', max: 120, type: 'email', ac: 'email' },
-  { k: 'telefono', max: 40, type: 'tel', sens: true, ac: 'tel' },
-  { k: 'direccion', max: 200, sens: true, ac: 'street-address' }
+  { k: 'nombres', text: 'firstName', max: 60, ac: 'given-name' }, { k: 'apellidos', text: 'lastName', max: 60, ac: 'family-name' },
+  { k: 'email', text: 'email', max: 120, type: 'email', ac: 'email' },
+  { k: 'telefono', text: 'phone', max: 40, type: 'tel', sens: true, ac: 'tel' },
+  { k: 'direccion', text: 'address', max: 200, sens: true, ac: 'street-address' }
 ]
 
 class DotrinoProfile extends HTMLElement {
@@ -540,7 +565,16 @@ class DotrinoProfile extends HTMLElement {
     this._profiles = [] // multi-perfil: lista para el switcher (mode="self")
     /** @type {MyProfile | null} */
     this._profile = null // mi perfil completo (avatar/links/fields) para el editor (mode="self")
-    this._my = { confianza: 0, afinidad: 0, notes: '' }
+    /**
+     * Mi calificación. `null` en un eje = no se sabe que yo lo haya puesto (se pinta como 0).
+     * @type {{ trust: number | null, affinity: number | null, notes: string }}
+     */
+    this._my = { trust: null, affinity: null, notes: '' }
+    /**
+     * Lo que la persona tocó desde la última vez que se guardó: es lo único que se publica.
+     * @type {Set<"confianza" | "afinidad" | "notes">}
+     */
+    this._changed = new Set()
     /** @type {Endorsement[]} */
     this._endorsements = []
     this._keyLabel = ''      // huella legible de la llave mostrada (AB12-CD34)
@@ -601,17 +635,14 @@ class DotrinoProfile extends HTMLElement {
 
   /** @param {KeyboardEvent} e */
   _onKeydown(e) {
-    if (e.key === 'Escape' && this.hasAttribute('modal')) this._close()
+    // `keyCode` 229: Safari manda así el Escape que cancela la composición, ya sin isComposing.
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !this.hasAttribute('modal')) return
+    e.preventDefault() // la tecla ya se usó: @dotrino/nav no cierra además la capa de abajo
+    this._close()
   }
 
   /* ---- idioma ---- */
-  get _lang() {
-    const attr = (this.getAttribute('lang') || 'auto').toLowerCase()
-    if (attr === 'es' || attr === 'en') return attr
-    const doc = (document.documentElement.lang || '').toLowerCase()
-    const nav = (navigator.language || '').toLowerCase()
-    return (doc || nav).startsWith('en') ? 'en' : 'es'
-  }
+  get _lang() { return langOf(this) }
   /** @returns {Texts} */
   get _t() { return I18N[this._lang] }
   get _pubkey() { return this.getAttribute('pubkey') || '' }
@@ -638,7 +669,8 @@ class DotrinoProfile extends HTMLElement {
   get _noRep() { return this.hasAttribute('no-reputation') }
 
   _resetState() {
-    this._my = { confianza: 0, afinidad: 0, notes: '' }
+    this._my = { trust: null, affinity: null, notes: '' }
+    this._changed.clear()
     this._endorsements = []
     this._keyLabel = ''      // huella legible de la llave mostrada (AB12-CD34)
     this._keyLabelFor = null
@@ -688,7 +720,12 @@ class DotrinoProfile extends HTMLElement {
       if (typeof p.getMyRating === 'function') {
         const my = await p.getMyRating(pk)
         if (token !== this._loadToken) return
-        if (my) this._my = { confianza: my.confianza || 0, afinidad: my.afinidad || 0, notes: my.notes || '' }
+        // Lo que ya se tocó mientras cargaba se queda como está.
+        if (my) {
+          if (!this._changed.has(AXIS.trust)) this._my.trust = my[AXIS.trust] ?? null
+          if (!this._changed.has(AXIS.affinity)) this._my.affinity = my[AXIS.affinity] ?? null
+          if (!this._changed.has('notes')) this._my.notes = my.notes || ''
+        }
       }
     } catch (_) { /* best-effort */ }
     try {
@@ -740,6 +777,31 @@ class DotrinoProfile extends HTMLElement {
     } finally { this._blocking = false; this._render() }
   }
 
+  /**
+   * La persona pone un eje (estrella o «Quitar»).
+   * @param {'trust' | 'affinity'} kind
+   * @param {number} n
+   */
+  _setAxis(kind, n) {
+    this._my[kind] = n
+    this._changed.add(AXIS[kind])
+    this._render()
+  }
+
+  /**
+   * El ratón entra en una estrella (`n`) o sale de la fila (0). Solo repinta si cambia: repintar
+   * pone una estrella nueva bajo el ratón, que vuelve a avisar, y en ese bucle el botón cambiaba
+   * entre pulsar y soltar y el clic se perdía.
+   * @param {string | null} kind
+   * @param {number} n
+   */
+  _setHover(kind, n) {
+    const key = kind === 'trust' ? '_hover' : '_hoverAffinity'
+    if (this[key] === n) return
+    this[key] = n
+    this._render()
+  }
+
   async _save() {
     if (!this._editable || this._saving) return
     const p = this._provider
@@ -754,15 +816,24 @@ class DotrinoProfile extends HTMLElement {
     // el registro, la tarjeta la volvía a leer y el usuario no tenía forma de
     // quitar una afinidad que ya no opinaba. (Para retirar el eje entero, y no
     // calificarlo con 0, está `removeChannel`.)
-    const indicators = { confianza: this._my.confianza, afinidad: this._my.afinidad }
+    // Pero un eje que NO se sabe (nadie lo puso, o el registro no contestó) no va: mandarlo como
+    // 0 borraba la confianza ya publicada desde otro aparato.
+    /** @type {Record<string, number>} */
+    const indicators = {}
+    const { trust, affinity, notes } = this._my
+    if (trust !== null) indicators[AXIS.trust] = trust
+    if (affinity !== null) indicators[AXIS.affinity] = affinity
+    const changed = [...this._changed]
+    this._changed.clear()
     try {
-      await p.rate(pk, indicators, this._my.notes)
+      await p.rate(pk, indicators, notes, { changed })
       this._saving = false
-      this._emit('cc-profile-rate', { pubkey: pk, indicators, notes: this._my.notes })
+      this._emit('cc-profile-rate', { pubkey: pk, indicators, notes })
       if (this.hasAttribute('modal')) this._close()
       else this._render()
     } catch (e) {
       this._saving = false
+      if (pk === this._pubkey) for (const c of changed) this._changed.add(c) // sigue pendiente de guardar
       console.error('[dotrino-profile] save failed:', e); this._error = this._t.saveError
       this._render()
     }
@@ -816,6 +887,11 @@ class DotrinoProfile extends HTMLElement {
   _emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })) }
 
   /* ---- helpers de presentación ---- */
+  /**
+   * Los tipos de enlace: las redes conocidas y, al final, «Otro enlace».
+   * @returns {LinkType[]}
+   */
+  _linkTypes() { return [...SOCIAL_NETWORKS, { id: 'other', label: this._t.typeOther, c: '#6b7280', g: '🔗', ph: this._t.linkPh }] }
   /** @param {string | null | undefined} s */
   _initials(s) {
     return (s || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?'
@@ -870,10 +946,7 @@ class DotrinoProfile extends HTMLElement {
    * aparecido de la nada—; ahora lleva a `profile.dotrino.com/create`, donde le pones
    * nombre y solo existe cuando le das a guardar. Se vuelve a donde estabas.
    */
-  _createUrl() {
-    const returnTo = typeof location !== 'undefined' ? location.href : ''
-    return 'https://profile.dotrino.com/create' + (returnTo ? '?return=' + encodeURIComponent(returnTo) : '')
-  }
+  _createUrl() { return 'https://profile.dotrino.com/create' + returnQuery() }
 
   /**
    * ADOPTAR UN PERFIL: leer una invitación y traer aquí una cuenta que ya existe.
@@ -888,10 +961,7 @@ class DotrinoProfile extends HTMLElement {
    * invitación —entrar en una bóveda, entregarle esta cuenta o estrenar una— porque el
    * modo lo trae el propio QR.
    */
-  _adoptUrl() {
-    const returnTo = typeof location !== 'undefined' ? location.href : ''
-    return 'https://vault.dotrino.com/d' + (returnTo ? '?return=' + encodeURIComponent(returnTo) : '')
-  }
+  _adoptUrl() { return 'https://vault.dotrino.com/d' + returnQuery() }
 
   /**
    * Recalcula la huella legible cuando cambia la llave que se está mostrando.
@@ -906,25 +976,16 @@ class DotrinoProfile extends HTMLElement {
    * Texto listo para meter en HTML.
    * @param {unknown} s
    */
-  _esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => HTML_ESCAPES[c])
-  }
+  _esc(s) { return escapeHtml(s) }
 
   /**
-   * Un texto de la tabla por su clave armada en marcha (`fNombres`, `fNombresPh`…).
-   * @param {string} key
-   * @returns {string | undefined}
-   */
-  _tx(key) { return /** @type {Record<string, string | undefined>} */ (/** @type {unknown} */ (this._t))[key] }
-
-  /**
-   * @param {'conf' | 'afin'} kind
+   * @param {'trust' | 'affinity'} kind
    * @param {number} filled
    * @param {number} hover
    */
   _starsRow(kind, filled, hover) {
     const active = hover || filled
-    const cls = kind === 'afin' ? 'star-btn afin' : 'star-btn'
+    const cls = kind === 'affinity' ? 'star-btn affinity' : 'star-btn'
     const dis = this._editable ? '' : 'disabled'
     let out = `<div class="stars-row" data-row="${kind}">`
     for (let n = 1; n <= 5; n++) {
@@ -1004,7 +1065,7 @@ class DotrinoProfile extends HTMLElement {
     // modal y página. Solo cuando no hay ni foto ni pubkey se cae a las iniciales.
     const uploaded = this._self ? (this._profile && this._profile.avatar) : this.getAttribute('avatar')
     const avatarUrl = uploaded || (pk ? avatarDataUri(pk, { size: 160 }) : '')
-    const confLabel = t.labels[this._hover || this._my.confianza] || t.labels[0]
+    const trustLabel = t.labels[this._hover || this._my.trust || 0] || t.labels[0]
 
     // ----- Identidad -----
     let body = `
@@ -1048,9 +1109,7 @@ class DotrinoProfile extends HTMLElement {
       for (const l of links) { if (!l.id || seenIds.has(l.id)) l.id = this._genId(); seenIds.add(l.id) }
       // Tipos disponibles: las redes conocidas + "Otro enlace" (genérico). Agregar una red y agregar
       // un enlace es LO MISMO: se agregan uno a uno y cada fila elige su tipo (con ícono/placeholder).
-      const linkTypes = [...SOCIAL_NETWORKS, { id: 'other', label: t.typeOther, c: '#6b7280', g: '🔗', ph: t.linkPh }]
-      /** @param {string | undefined} id */
-      const linkTypeOf = (id) => linkTypes.find((x) => x.id === (id || 'other')) || linkTypes[linkTypes.length - 1]
+      const linkTypes = this._linkTypes()
       body += `
       <input type="file" accept="image/*" data-photoinput style="display:none" />
       ${prof.avatar ? `
@@ -1066,9 +1125,9 @@ class DotrinoProfile extends HTMLElement {
             const shown = f.sens ? (prof[visibleKey(f.k)] === true) : (prof[visibleKey(f.k)] !== false)
             return `
           <div class="std-field">
-            <label for="pe-${f.k}">${this._esc(this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)))}</label>
+            <label for="pe-${f.k}">${this._esc(t[f.text])}</label>
             <div class="std-input-row">
-              <input id="pe-${f.k}" class="pe-val" data-std="${f.k}" type="${f.type || 'text'}" autocomplete="${f.ac}" value="${this._esc(prof[f.k] || '')}" placeholder="${this._esc(this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1) + 'Ph'))}" maxlength="${f.max}" />
+              <input id="pe-${f.k}" class="pe-val" data-std="${f.k}" type="${f.type || 'text'}" autocomplete="${f.ac}" value="${this._esc(prof[f.k] || '')}" placeholder="${this._esc(t[/** @type {const} */ (`${f.text}Ph`)])}" maxlength="${f.max}" />
               ${this._eyeBtn('std', shown, f.k)}
             </div>
           </div>`
@@ -1079,7 +1138,7 @@ class DotrinoProfile extends HTMLElement {
         <span class="section-label">${this._esc(t.links)} <small>${this._esc(t.linksHint)}</small></span>
         <div class="pe-list">
           ${links.map((l) => {
-            const nt = linkTypeOf(l.type)
+            const nt = linkTypeOf(linkTypes, l.type)
             return `
           <div class="pe-row link-row">
             <span class="social-ico" style="background:${nt.c}" title="${this._esc(nt.label)}">${this._esc(nt.g)}</span>
@@ -1111,10 +1170,8 @@ class DotrinoProfile extends HTMLElement {
       // ----- Perfil propio SOLO LECTURA (modal `mode="self"` en otras apps): ver la info, sin editar.
       //       Editar (nombre/foto/redes/datos) es exclusivo de la página profile.dotrino.com. -----
       const prof = this._profile || {}
-      const roTypes = [...SOCIAL_NETWORKS, { id: 'other', label: t.typeOther, c: '#6b7280', g: '🔗' }]
-      /** @param {string | undefined} id */
-      const roTypeOf = (id) => roTypes.find((x) => x.id === (id || 'other')) || roTypes[roTypes.length - 1]
-      const personal = STD_FIELDS.map((f) => ({ label: this._tx('f' + f.k.charAt(0).toUpperCase() + f.k.slice(1)), value: prof[f.k] })).filter((r) => r.value)
+      const linkTypes = this._linkTypes()
+      const personal = STD_FIELDS.map((f) => ({ label: t[f.text], value: prof[f.k] })).filter((r) => r.value)
       const roLinks = (Array.isArray(prof.links) ? prof.links : []).filter((l) => l && l.value)
       const roFields = (Array.isArray(prof.fields) ? prof.fields : []).filter((f) => f && (f.label || f.value))
       if (personal.length) {
@@ -1126,7 +1183,7 @@ class DotrinoProfile extends HTMLElement {
       if (roLinks.length) {
         body += `
       <div class="section"><span class="section-label">${this._esc(t.links)}</span>
-        <div class="ro-list">${roLinks.map((l) => { const nt = roTypeOf(l.type); return `<div class="ro-row"><span class="social-ico" style="background:${nt.c}" title="${this._esc(nt.label)}">${this._esc(nt.g)}</span><span class="ro-val">${this._esc(l.value)}</span></div>` }).join('')}</div>
+        <div class="ro-list">${roLinks.map((l) => { const nt = linkTypeOf(linkTypes, l.type); return `<div class="ro-row"><span class="social-ico" style="background:${nt.c}" title="${this._esc(nt.label)}">${this._esc(nt.g)}</span><span class="ro-val">${this._esc(l.value)}</span></div>` }).join('')}</div>
       </div>`
       }
       if (roFields.length) {
@@ -1180,20 +1237,20 @@ class DotrinoProfile extends HTMLElement {
     if (editable) {
       body += `
       <div class="section">
-        <span class="section-label">${this._esc(t.confianza)} <small>${this._esc(t.confianzaHint)}</small></span>
-        ${this._starsRow('conf', this._my.confianza, this._hover)}
+        <span class="section-label">${this._esc(t.trust)} <small>${this._esc(t.trustHint)}</small></span>
+        ${this._starsRow('trust', this._my.trust || 0, this._hover)}
         <div class="rating-meta">
-          <span class="rating-num">${this._hover || this._my.confianza || 0} ${t.of5}</span>
-          <span class="rating-label">— ${this._esc(confLabel)}</span>
-          ${this._my.confianza > 0 ? `<button class="clear" data-clear="conf">${this._esc(t.remove)}</button>` : ''}
+          <span class="rating-num">${this._hover || this._my.trust || 0} ${t.of5}</span>
+          <span class="rating-label">— ${this._esc(trustLabel)}</span>
+          ${this._my.trust ? `<button class="clear" data-clear="trust">${this._esc(t.remove)}</button>` : ''}
         </div>
       </div>
       <div class="section">
-        <span class="section-label">${this._esc(t.afinidad)} <small>${this._esc(t.afinidadHint)}</small></span>
-        ${this._starsRow('afin', this._my.afinidad, this._hoverAffinity)}
+        <span class="section-label">${this._esc(t.affinity)} <small>${this._esc(t.affinityHint)}</small></span>
+        ${this._starsRow('affinity', this._my.affinity || 0, this._hoverAffinity)}
         <div class="rating-meta">
-          <span class="rating-num">${this._hoverAffinity || this._my.afinidad || 0} ${t.of5}</span>
-          ${this._my.afinidad > 0 ? `<button class="clear" data-clear="afin">${this._esc(t.remove)}</button>` : ''}
+          <span class="rating-num">${this._hoverAffinity || this._my.affinity || 0} ${t.of5}</span>
+          ${this._my.affinity ? `<button class="clear" data-clear="affinity">${this._esc(t.remove)}</button>` : ''}
         </div>
       </div>
       <label class="section">
@@ -1252,26 +1309,26 @@ class DotrinoProfile extends HTMLElement {
       cloud = `<div class="empty">${this._esc(t.cloudAsking)}</div>`
     } else if (this._cloud) {
       const c = this._cloud
-      const afin = c.indicators && c.indicators.afinidad
+      const affinity = c.indicators && c.indicators[AXIS.affinity]
       let parts = ''
       if (c.score != null) {
         const pct = Math.round(c.score * 100)
         const receipt = c.txBoundCount ? ` · ${c.txBoundCount} ${this._esc(t.withReceipt)}` : ''
         parts += `
           <div class="summary">
-            <span class="ind">${this._esc(t.confianza)}</span>
+            <span class="ind">${this._esc(t.trust)}</span>
             <span class="stars derived">${this._stars(c.score * 5)}</span>
             <span class="num">${pct}%</span>
             <span class="count">${c.trustedCount} ${this._esc(t.ofYourNet)}${receipt}</span>
           </div>`
       }
-      if (afin && afin.score != null) {
+      if (affinity && affinity.score != null) {
         parts += `
           <div class="summary">
-            <span class="ind">${this._esc(t.afinidad)}</span>
-            <span class="stars afin">${this._stars(afin.score * 5)}</span>
-            <span class="num">${Math.round(afin.score * 100)}%</span>
-            <span class="count">${afin.trustedCount} ${this._esc(t.ofYourNet)}</span>
+            <span class="ind">${this._esc(t.affinity)}</span>
+            <span class="stars affinity">${this._stars(affinity.score * 5)}</span>
+            <span class="num">${Math.round(affinity.score * 100)}%</span>
+            <span class="count">${affinity.trustedCount} ${this._esc(t.ofYourNet)}</span>
           </div>`
       }
       if (c.score == null && c.rawCount > 0) {
@@ -1369,11 +1426,11 @@ class DotrinoProfile extends HTMLElement {
         b.disabled = true
         const id = /** @type {string} */ (b.getAttribute('data-del-yes'))
         try {
-          const era = (this._profiles || []).find(p => p.id === id)
+          const deletedProfile = (this._profiles || []).find(p => p.id === id)
           await /** @type {Required<ProfileProvider>} */ (this._provider).deleteProfile(id)
           // Era la que estás usando: la app entera corría con ella, así que se recarga, igual
           // que al cambiar de cuenta (si no queda ninguna, el arranque estrena una nueva).
-          if (era && era.current) { this._afterProfileChange(); return }
+          if (deletedProfile && deletedProfile.current) { this._afterProfileChange(); return }
           this._profiles = (this._profiles || []).filter(p => p.id !== id)
           this._delAsk = null
           this._render()
@@ -1442,26 +1499,22 @@ class DotrinoProfile extends HTMLElement {
         const kind = btn.getAttribute('data-star')
         const n = Number(btn.getAttribute('data-n'))
         btn.addEventListener('click', () => {
-          if (kind === 'conf') this._my.confianza = n; else this._my.afinidad = n
-          this._render()
+          this._setAxis(kind === 'trust' ? 'trust' : 'affinity', n)
         })
         btn.addEventListener('mouseenter', () => {
-          if (kind === 'conf') this._hover = n; else this._hoverAffinity = n
-          this._render()
+          this._setHover(kind, n)
         })
       })
       qa('[data-row]').forEach(row => {
         const kind = row.getAttribute('data-row')
         row.addEventListener('mouseleave', () => {
-          if (kind === 'conf') this._hover = 0; else this._hoverAffinity = 0
-          this._render()
+          this._setHover(kind, 0)
         })
       })
       qa('[data-clear]').forEach(btn => {
         const kind = btn.getAttribute('data-clear')
         btn.addEventListener('click', () => {
-          if (kind === 'conf') this._my.confianza = 0; else this._my.afinidad = 0
-          this._render()
+          this._setAxis(kind === 'trust' ? 'trust' : 'affinity', 0)
         })
       })
       const ta = q('textarea')
@@ -1469,6 +1522,7 @@ class DotrinoProfile extends HTMLElement {
         // Mantener foco/cursor entre re-renders: actualizamos estado sin re-render.
         ta.addEventListener('input', (/** @type {Event} */ e) => {
           this._my.notes = /** @type {HTMLTextAreaElement} */ (e.target).value
+          this._changed.add('notes')
           const counter = q('.counter')
           if (counter) counter.textContent = `${this._my.notes.length} / 500`
         })
@@ -1487,7 +1541,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('dotrino-profil
  *
  * @param {object} [cfg]
  * @param {VaultIdentityLike | null} [cfg.identity]  instancia conectada de dotrino-identity
- *                                 (usa `me.publickey`, `getRatingsForSubject(pk)`).
+ *                                 (usa `me.publickey`, `getRatingsForSubject(pk)`, `setRating`; la
+ *                                 nota, `getPeer` y `setPeerNotes`, que es ≥ 0.146.5: sin él no se
+ *                                 puede borrar en las identidades que separan la nota).
  * @param {ReputationLike | null} [cfg.reputation]  instancia de createVaultReputation(identity)
  *                                 (usa `myIndicatorsFor`, `reputationOf`, `rate`;
  *                                 cae a `getRatings` con @dotrino/reputation < 0.7). Sin ella, lanza.
@@ -1504,19 +1560,37 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
   const rep = /** @type {Required<ReputationLike>} */ (reputation)
   const myPubkey = () => (identity && identity.me && identity.me.publickey) || null
 
+  /** @param {string} pubkey  mi calificación guardada en la identidad */
+  const myRating = async (pubkey) => identity && typeof identity.getRatingsForSubject === 'function'
+    ? (await identity.getRatingsForSubject(pubkey))?.mine || null
+    : null
+  /**
+   * La nota privada está en la FICHA. No se lee de `getRatingsForSubject`: es lo que se le
+   * contesta a otros, y desde `@dotrino/identity` 0.146.5 sale sin ella.
+   * @param {string} pubkey
+   * @param {SignedRatingLike | null} mine  de donde se lee si la identidad no tiene `getPeer`
+   */
+  const myNote = async (pubkey, mine) => identity && typeof identity.getPeer === 'function'
+    ? (await identity.getPeer(pubkey))?.notes || ''
+    : mine?.notes || ''
+
   return {
     /** @param {string} pubkey */
     async getMyRating(pubkey) {
-      let confianza = 0; let afinidad = 0; let notes = ''
+      // Los dos ejes salen del REGISTRO, que es el mismo en todos tus aparatos; un eje que no
+      // está queda sin valor, que no es lo mismo que un 0. De este aparato salen la nota (es
+      // privada) y la confianza que el registro no dé: porque no contesta o no la tiene. Un 0 de
+      // aquí no cuenta: con la identidad ≤ 0.146.4 es también lo que se guarda al escribir una
+      // nota sin calificar.
+      /** @type {number | undefined} */ let trust
+      /** @type {number | undefined} */ let affinity
+      let notes = ''
+      /** @type {SignedRatingLike | null} */ let mine = null
       try {
-        if (identity && typeof identity.getRatingsForSubject === 'function') {
-          const r = await identity.getRatingsForSubject(pubkey)
-          if (r && r.mine) {
-            if (typeof r.mine.rating === 'number') confianza = r.mine.rating
-            if (r.mine.notes) notes = r.mine.notes
-          }
-        }
+        mine = await myRating(pubkey)
+        if (mine?.rating) trust = mine.rating
       } catch (_) { /* best-effort */ }
+      try { notes = await myNote(pubkey, mine) } catch (_) { /* best-effort */ }
       try {
         // El registro guarda UNA atestación por eje, así que hay que fusionarlas
         // TODAS: quedarse con la primera (`find`) devuelve un solo eje y la
@@ -1532,9 +1606,10 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
             .filter(a => a && a.issuer === me)
             .map(a => (a && a.indicators) || {}))
         }
-        if (ind && typeof ind.afinidad === 'number') afinidad = ind.afinidad
+        if (ind && typeof ind[AXIS.trust] === 'number') trust = ind[AXIS.trust]
+        if (ind && typeof ind[AXIS.affinity] === 'number') affinity = ind[AXIS.affinity]
       } catch (_) { /* best-effort */ }
-      return { confianza, afinidad, notes }
+      return { [AXIS.trust]: trust, [AXIS.affinity]: affinity, notes }
     },
 
     /** @param {string} pubkey */
@@ -1580,9 +1655,31 @@ export function createVaultProfileProvider({ identity, reputation } = {}) {
      * @param {string} pubkey
      * @param {Record<string, number>} indicators
      * @param {string} notes
+     * @param {{ changed?: string[] }} [opts]  lo que tocó la persona; sin él, todo lo que viene
      */
-    async rate(pubkey, indicators, notes) {
-      return rep.rate(pubkey, indicators, { notes })
+    async rate(pubkey, indicators, notes, { changed } = {}) {
+      /** @param {string} k */
+      const touched = (k) => !changed || changed.includes(k)
+      // Se lee antes de publicar: `reputation.rate` reescribe este registro, y sin nota (la
+      // identidad ≤ 0.146.4 la borra al hacerlo, así que abajo se vuelve a poner).
+      const mine = await myRating(pubkey)
+      const note = touched('notes') ? notes : await myNote(pubkey, mine)
+
+      const toPublish = Object.fromEntries(Object.entries(indicators).filter(([k]) => touched(k)))
+      // La nota NO se le pasa a la reputación: el registro es público.
+      const result = Object.keys(toPublish).length ? await rep.rate(pubkey, toPublish) : { ok: true }
+
+      // La nota va a la ficha. `setRating` la recibe también: la identidad ≤ 0.146.4 borra la
+      // que no le manden.
+      const stored = touched('notes') && await savePeerNote(identity, pubkey, note)
+      const onlyNote = stored && !!changed && changed.every((c) => c === 'notes')
+      const trust = indicators[AXIS.trust] ?? mine?.rating
+      if (!onlyNote && identity && typeof identity.setRating === 'function' && (trust !== undefined || (note && !stored))) {
+        await identity.setRating(pubkey, trust ?? 0, note)
+      }
+      // `reputation.rate` no lanza si el registro la rechaza o no contesta: lo dice en `ok`.
+      if (result && /** @type {{ ok?: boolean }} */ (result).ok === false) throw new Error('dotrino-profile: the registry did not accept the rating')
+      return result
     },
 
     // --- Bloqueo (privado, en tu libro de contactos; @dotrino/identity ≥ 0.108) ---

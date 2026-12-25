@@ -6,7 +6,8 @@
 //   el.friends = friends
 //
 // Atributo `hide-empty`: sin solicitudes no pinta nada (para una barra lateral).
-import { TEXTS, langOf, escapeHtml } from './i18n.js'
+import { TEXTS } from './i18n.js'
+import { langOf, escapeHtml } from '../shared.js'
 
 const STYLE = `
 :host { display: block; font-family: var(--dt-font, inherit); color: var(--dt-text, inherit); }

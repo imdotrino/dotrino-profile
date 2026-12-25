@@ -9,13 +9,20 @@ terceros ni cookies**. Bilingüe es/en. Temable solo por CSS custom properties.
 
 Muestra:
 
-- **Identidad** — avatar (iniciales + color determinista por pubkey), nombre,
-  pubkey corta, "conocido desde".
-- **Mi calificación** (modo `edit`) — confianza + afinidad (estrellas) + notas
-  privadas.
-- **Web of Trust** — endosos firmados de mi red (lista + promedio).
-- **Reputación de la red** — `reputationOf` ponderada por mi web-of-trust
-  (anti-sybil), confianza/afinidad en %.
+- **Identidad** — foto o, si no hay, el identicon de la llave (el mismo del botón de perfil de
+  `<dotrino-topbar>`), nombre, huella legible de la llave (`AB12-CD34`), "conocido desde" e
+  indicadores derivados (p. ej. ELO por juego).
+- **Mi calificación** (`mode="edit"`) — confianza + afinidad (estrellas) + notas privadas, y
+  **bloquear** a la persona (privado: ni se firma ni se publica).
+- **Lo que dice tu red** — endosos firmados (lista + promedio).
+- **Reputación de la red** — `reputationOf` ponderada por mi web-of-trust (anti-sybil),
+  confianza/afinidad en %.
+- **Tu propio perfil** (`mode="self"`) — tus datos, redes y enlaces, y el cambio entre los perfiles
+  del aparato. Es de solo lectura salvo con `manage` (la página `profile.dotrino.com`, el único
+  sitio donde se edita) o `allow-edit`.
+
+Trae también los **amigos** (`/friends` y `/friends-ui`, más abajo). Cómo se usa el perfil, para
+quien lo usa: [wiki](https://wiki.dotrino.com/apps/perfil/).
 
 ## Filosofía / decisiones
 
@@ -51,18 +58,23 @@ import { createVaultProfileProvider } from '@dotrino/profile'
 el.provider = createVaultProfileProvider({ identity, reputation })
 ```
 
-> En Vue 3, configurá `isCustomElement: (tag) => tag.startsWith('dotrino-')`
+> En Vue 3, configura `isCustomElement: (tag) => tag.startsWith('dotrino-')`
 > en `compilerOptions` del plugin de Vue.
 
-## Uso (vanilla)
+En vanilla es igual: el mismo `import`, `<dotrino-profile pubkey="…" name="Ada">` y la propiedad
+`provider`. Hace falta un empaquetador (Vite): el módulo importa `@dotrino/identity`, que es
+`peerDependency`.
 
-```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@dotrino/profile@0.1/src/index.js"></script>
-<dotrino-profile pubkey="..." name="Ada"></dotrino-profile>
-<script type="module">
-  const el = document.querySelector('dotrino-profile')
-  el.provider = createVaultProfileProvider({ identity, reputation })
-</script>
+## Instalar
+
+Los `@dotrino/*` se publican en el espejo de la forja, no en npm. En el `.npmrc` de la app:
+
+```ini
+@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/
+```
+
+```sh
+npm install @dotrino/profile @dotrino/identity
 ```
 
 ## API
@@ -75,7 +87,12 @@ el.provider = createVaultProfileProvider({ identity, reputation })
 | `name`    | nombre/nick a mostrar |
 | `since`   | timestamp ms del primer contacto ("conocido desde") |
 | `online`  | booleano: muestra el punto de en-línea |
-| `mode`    | `edit` (default) \| `view` (solo lectura, sin editor ni footer) |
+| `avatar`  | foto a mostrar (data-URI o URL); sin ella, el identicon de la llave |
+| `mode`    | `edit` (default, calificar) \| `view` (solo lectura, sin editor ni footer) \| `self` (tu perfil) |
+| `manage`  | booleano, con `self`: edición completa y borrar cuentas (`profile.dotrino.com`) |
+| `allow-edit` | booleano, con `self`: permite editar fuera de esa página (p. ej. "ponte un apodo") |
+| `no-reputation` | booleano: sin los dos paneles de reputación |
+| `indicators` | indicadores derivados, `nombre[:scope]` separados por coma (p. ej. `elo:chess`) |
 | `modal`   | booleano: envuelve en backdrop + header/footer |
 | `heading` | título del header (override) |
 | `lang`    | `es` \| `en` \| `auto` (default `auto`) |
@@ -83,7 +100,29 @@ el.provider = createVaultProfileProvider({ identity, reputation })
 ### Propiedad JS
 
 - `.provider: ProfileProvider` — adapter de datos. Métodos (todos opcionales):
-  `getMyRating`, `getEndorsements`, `getCloudReputation`, `rate`.
+  - reputación: `getMyRating`, `getEndorsements`, `getCloudReputation`, `getDerived`, `rate`
+  - bloqueo: `getBlocked`, `setBlocked`
+  - tu perfil: `setMyName`, `getMyProfile`, `setMyProfile`, `listProfiles`, `switchProfile`,
+    `deleteProfile`
+
+  Las firmas están en `src/types.d.ts`. Los ejes de la calificación se llaman `confianza` y
+  `afinidad` en el provider y en los eventos: son los nombres que van en las atestaciones firmadas.
+
+  **Un eje que no se conoce no es un 0.** `getMyRating` lo deja fuera, y entonces tampoco llega a
+  `rate(pubkey, indicators, notes, { changed })`. `changed` dice qué tocó la persona (`confianza`,
+  `afinidad`, `notes`). El provider estándar:
+  - lee los dos ejes del registro; si no contesta, enseña la confianza guardada en este aparato;
+  - publica solo los ejes de `changed`, y lanza un error si el registro no los acepta;
+  - guarda la nota en la ficha (`getPeer` / `setPeerNotes`), nunca en la reputación, que es pública.
+
+  **La nota privada.** Se lee de `getPeer(pubkey).notes`, no de `getRatingsForSubject`: eso es lo
+  que se contesta a otros, y desde `@dotrino/identity` 0.146.5 sale sin ella. Con `setPeerNotes`
+  (≥ 0.146.5) escribir solo la nota no califica y vaciarla la borra. Sin él va con `setRating`,
+  como en 0.146.4 y anteriores. **Para poder borrarla, la app tiene que instalar
+  `@dotrino/identity` ≥ 0.146.5**: con un cliente anterior y la bóveda nueva, vaciarla no la borra.
+
+  `test/notes.test.mjs` lo prueba con el código de las dos identidades:
+  `node test/notes.test.mjs <copia de dotrino-identity con setPeerNotes>`.
 
 ### Métodos
 
@@ -91,8 +130,12 @@ el.provider = createVaultProfileProvider({ identity, reputation })
 
 ### Eventos (bubbles, composed)
 
-- `cc-profile-rate` — `detail { pubkey, indicators, notes }` (tras guardar OK).
-- `cc-profile-close`.
+- `cc-profile-rate` — `detail { pubkey, indicators, notes }` (tras guardar OK; `indicators` lleva
+  solo los ejes que se conocen).
+- `cc-profile-name` — `detail { pubkey, name }` (`self`, tras guardar tu nombre).
+- `cc-profile-block` — `detail { pubkey, blocked }` (ya aplicado).
+- `cc-profile-switch` — cambió el perfil activo; la página se recarga justo después.
+- `cc-profile-close` — `detail { pubkey }`.
 - `cc-profile-refresh` — `detail { pubkey }` (botón ↻ del Web of Trust; la app
   puede difundir un `RATING_QUERY` a sus contactos).
 
@@ -179,9 +222,20 @@ dotrino-profile {
 ```
 
 `--ccp-bg`, `--ccp-bg-2..4`, `--ccp-border`, `--ccp-text`, `--ccp-muted`,
-`--ccp-accent`, `--ccp-accent-2`, `--ccp-gold`, `--ccp-derived`, `--ccp-online`,
+`--ccp-accent`, `--ccp-accent-2`, `--ccp-accent-text`, `--ccp-input-bg`, `--ccp-gold`, `--ccp-derived`, `--ccp-online`,
 `--ccp-affinity`, `--ccp-radius`, `--ccp-font`, `--ccp-font-headline`,
 `--ccp-font-mono`.
+
+## Desarrollo
+
+```sh
+npm ci
+npm run type-check   # JSDoc con tsc estricto (checkJs), y las declaraciones .d.ts
+npm test             # node --test
+npm run test:browser -- ../dotrino-support/package.json   # en Chromium, con el Playwright de ese paquete
+```
+
+No hay build: se publica `src/` tal cual.
 
 ## Licencia
 
